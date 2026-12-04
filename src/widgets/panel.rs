@@ -86,6 +86,7 @@ impl PanelHeader {
                 let (pointer, key) = (g.pointer.clone(), g.key.clone());
                 part.id(id.with(name))
                     .cursor(Cursor::Grab)
+                    .touch_drag()
                     .on_pointer(move |cx, p| pointer(cx, p))
                     .on_key(move |cx, k| key(cx, k))
             }

@@ -573,6 +573,7 @@ fn splitter(
         .center_line(t.on_canvas, dragging)
         .cursor(if along_x { Cursor::ResizeHorizontal } else { Cursor::ResizeVertical })
         .hit_slop(if t.touch { 10.0 } else { 3.0 })
+        .touch_drag()
         .focus_ring(Color::TRANSPARENT)
         .on_pointer(move |cx, p| {
             let along = if along_x { p.x } else { p.y };

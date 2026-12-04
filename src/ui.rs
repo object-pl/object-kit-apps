@@ -32,6 +32,8 @@ struct TouchGesture {
     last: (f32, f32),
     target: Option<Id>,
     moved: bool,
+    /// The gesture drives the pointer handler of an element with `touch_drag`.
+    pointer: bool,
 }
 
 pub struct Ui {
@@ -640,6 +642,11 @@ impl Ui {
                     self.laid.path(h).into_iter().find(|&i| self.laid.nodes[i].behavior.on_touch.is_some())
                 });
                 let target_id = target.and_then(|i| self.laid.nodes[i].id);
+                let drags = target.is_none()
+                    && self
+                        .laid
+                        .hit(t.x, t.y)
+                        .is_some_and(|h| self.laid.path(h).into_iter().any(|i| self.laid.nodes[i].behavior.touch_drag));
                 // Focus follows the touch, as it follows a click (except onto a floating card).
                 if let Some(h) = self.laid.hit(t.x, t.y) {
                     let path = self.laid.path(h);
@@ -656,7 +663,11 @@ impl Ui {
                     last: (t.x, t.y),
                     target: target_id,
                     moved: false,
+                    pointer: drags,
                 });
+                if drags {
+                    self.pointer_down(t.x, t.y, Button::Primary, Modifiers::NONE, true);
+                }
                 self.deliver_touch(t);
             }
             TouchPhase::Move => {
@@ -666,7 +677,9 @@ impl Ui {
                 }
                 let (moved, target, last) = (g.moved, g.target, g.last);
                 g.last = (t.x, t.y);
-                if target.is_some() {
+                if g.pointer {
+                    self.pointer_move(t.x, t.y, Modifiers::NONE, true);
+                } else if target.is_some() {
                     self.deliver_touch(t);
                 } else if moved {
                     self.scroll(t.x, t.y, last.0 - t.x, last.1 - t.y);
@@ -674,7 +687,9 @@ impl Ui {
             }
             TouchPhase::End | TouchPhase::Cancel => {
                 let Some(g) = self.touch.take().filter(|g| g.id == t.id) else { return };
-                if g.target.is_some() {
+                if g.pointer {
+                    self.pointer_up(t.x, t.y, Button::Primary, Modifiers::NONE, true);
+                } else if g.target.is_some() {
                     self.touch = Some(g);
                     self.deliver_touch(t);
                     self.touch = None;

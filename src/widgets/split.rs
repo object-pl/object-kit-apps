@@ -96,6 +96,7 @@ pub fn split(
         .center_line(t.on_canvas, dragging)
         .cursor(if columns { Cursor::ResizeHorizontal } else { Cursor::ResizeVertical })
         .hit_slop(if t.touch { GRAB_TOUCH } else { GRAB })
+        .touch_drag()
         .focus_ring(Color::TRANSPARENT)
         .on_pointer(move |cx, p| {
             let along = if columns { p.x } else { p.y };
@@ -149,5 +150,73 @@ mod tests {
     #[test]
     fn the_divider_is_the_gap_between_cards() {
         assert_eq!(SplitState::new(200.0, 100.0, 400.0).divider, 4.0);
+    }
+
+    #[test]
+    fn a_finger_drag_on_the_divider_moves_it_and_a_tap_still_clicks() {
+        use crate::input::{Touch, TouchPhase};
+        use crate::widgets::default_keymap;
+        use crate::{Theme, Ui};
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        let mut ui = Ui::new(Cx::new(Theme::object_dark().with_touch(true)), default_keymap(), "Test");
+        ui.set_viewport(800.0, 600.0, 1.0);
+        let state = ui.cx.new_entity(SplitState::new(200.0, 100.0, 400.0));
+        let clicks = Rc::new(Cell::new(0));
+        let counter = clicks.clone();
+        let build = move |cx: &mut Cx| {
+            let counter = counter.clone();
+            let button =
+                div().id(Id::new("button")).w(80.0).h(40.0).on_click(move |_, _| counter.set(counter.get() + 1));
+            div().id(Id::new("app")).w_full().h_full().child(split(
+                cx,
+                Id::new("split"),
+                &state,
+                Direction::Columns,
+                Fixed::First,
+                div().child(button),
+                div(),
+            ))
+        };
+        ui.frame(1.0, &mut |cx| build(cx));
+        let finger = |ui: &mut Ui, phase, x: f32, y: f32| {
+            ui.touch(Touch { id: 1, phase, x, y });
+            ui.frame(1.0, &mut |cx| build(cx));
+        };
+        let middle = |ui: &Ui| {
+            let r = ui.rect_of(Id::new("split")).unwrap();
+            (r.x + r.w / 2.0, 300.0)
+        };
+
+        // A finger that starts on the divider moves it, and the divider is let go at the end.
+        let (x, y) = middle(&ui);
+        assert_eq!(x, 202.0);
+        finger(&mut ui, TouchPhase::Start, x, y);
+        finger(&mut ui, TouchPhase::Move, x + 20.0, y);
+        finger(&mut ui, TouchPhase::Move, x + 50.0, y);
+        assert_eq!(ui.cx.read(&state, |s| s.size), 250.0);
+        finger(&mut ui, TouchPhase::End, x + 50.0, y);
+        assert_eq!(ui.cx.read(&state, |s| s.size), 250.0);
+        assert!(ui.cx.read(&state, |s| s.drag.is_none()));
+
+        // A cancelled gesture lets go as well.
+        let (x, y) = middle(&ui);
+        finger(&mut ui, TouchPhase::Start, x, y);
+        finger(&mut ui, TouchPhase::Move, x - 30.0, y);
+        finger(&mut ui, TouchPhase::Cancel, x - 30.0, y);
+        assert_eq!(ui.cx.read(&state, |s| s.size), 220.0);
+        assert!(ui.cx.read(&state, |s| s.drag.is_none()));
+
+        // A tap on the divider leaves it where it was; a tap on a button is a click.
+        let (x, y) = middle(&ui);
+        finger(&mut ui, TouchPhase::Start, x, y);
+        finger(&mut ui, TouchPhase::End, x, y);
+        assert_eq!(ui.cx.read(&state, |s| s.size), 220.0);
+        assert_eq!(clicks.get(), 0);
+        let b = ui.rect_of(Id::new("button")).unwrap();
+        finger(&mut ui, TouchPhase::Start, b.x + 5.0, b.y + 5.0);
+        finger(&mut ui, TouchPhase::End, b.x + 5.0, b.y + 5.0);
+        assert_eq!(clicks.get(), 1);
     }
 }

@@ -117,6 +117,9 @@ pub struct Behavior {
     pub on_pointer: Option<PointerFn>,
     pub on_scroll: Option<ScrollFn>,
     pub on_touch: Option<TouchFn>,
+    /// A finger that starts on this element drives its pointer handler (press, move, release) instead of
+    /// scrolling: splitters and the handles of dock headers. See [`Element::touch_drag`].
+    pub touch_drag: bool,
     pub on_text: Option<TextFn>,
     pub on_key: Option<KeyFn>,
     pub on_layout: Option<LayoutFn>,
@@ -497,6 +500,14 @@ impl Element {
     /// that started on it. Without this the UI turns a tap into a click and a drag into scrolling.
     pub fn on_touch(mut self, f: impl Fn(&mut Cx, &Touch) + 'static) -> Self {
         self.behavior.on_touch = Some(Rc::new(f));
+        self
+    }
+
+    /// A finger that starts on this element is a press, moves and a release for its `on_pointer`
+    /// handler, so that a drag moves a splitter or a panel instead of scrolling what is below. A tap
+    /// still becomes a click. Ignored when an `on_touch` handler is on the path.
+    pub fn touch_drag(mut self) -> Self {
+        self.behavior.touch_drag = true;
         self
     }
 
