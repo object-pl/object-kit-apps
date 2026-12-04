@@ -7,6 +7,7 @@ use crate::a11y::Access;
 use crate::context::{Cx, Entity};
 use crate::element::{Element, Id, Side, div, text};
 use crate::icons::{Icon, SIZE_SMALL, icon_sized};
+use crate::tokens;
 
 #[derive(Clone)]
 pub struct MenuItem {
@@ -155,8 +156,14 @@ pub fn popup(
         .id(id)
         .bg(bg)
         .border(line)
+        .shadow(float_shadow(alpha))
         .overlay(anchor, side, Some(on_dismiss))
         .access(Access::new(Role::Dialog).label(label).modal())
+}
+
+/// The float shadow of the design system for a popup that is `alpha` of the way through its fade-in.
+fn float_shadow(alpha: f32) -> tokens::Shadow {
+    tokens::Shadow { alpha: tokens::FLOAT.alpha * alpha, ..tokens::FLOAT }
 }
 
 fn fade(now: f64, opened_at: f64, reduced_motion: bool) -> f32 {
@@ -415,7 +422,8 @@ pub fn menu_with(
             _ => id.with(active),
         });
     }
-    let mut e = column.access(access).bg(t.paper.faded(alpha)).border(t.line_strong.faded(alpha));
+    let mut e =
+        column.access(access).bg(t.paper.faded(alpha)).border(t.line_strong.faded(alpha)).shadow(float_shadow(alpha));
     if alpha < 1.0 {
         let next = cx.now() + 1.0 / 60.0;
         cx.request_frame_at(next);
@@ -499,6 +507,7 @@ fn submenu(
         .id(id.with(format!("{parent}.menu")))
         .bg(t.paper.faded(alpha))
         .border(t.line_strong.faded(alpha))
+        .shadow(float_shadow(alpha))
         .floating(anchor, Side::Right)
         .access(Access::new(Role::Menu).label(&item.label).size_of_set(count))
 }
@@ -630,5 +639,121 @@ mod tests {
         let tree = ui.accessibility();
         assert_eq!(tree.expect(Role::MenuItemCheckBox, "Explorer").toggled(), Some(Toggled::True));
         assert_eq!(tree.expect(Role::MenuItemCheckBox, "Terminal").toggled(), Some(Toggled::False));
+    }
+}
+
+#[cfg(test)]
+mod shadow_tests {
+    use super::*;
+    use crate::render::Primitive;
+    use crate::widgets::default_keymap;
+    use crate::{Cx, Theme, Ui};
+
+    /// The shadows of the scene as (layer, position in the layer, rect, alpha byte, clip).
+    fn shadows(ui: &Ui) -> Vec<(usize, usize, Rect, u8, Option<Rect>)> {
+        let mut found = Vec::new();
+        for (l, layer) in ui.scene().layers.iter().enumerate() {
+            for (i, item) in layer.iter().enumerate() {
+                if let Primitive::Shadow { rect, color, offset, blur } = &item.primitive {
+                    assert_eq!((*offset, *blur), ((tokens::FLOAT.x, tokens::FLOAT.y), tokens::FLOAT.blur));
+                    found.push((l, i, *rect, color.a, item.clip));
+                }
+            }
+        }
+        found
+    }
+
+    /// The shadow of `rect` is in the layer of its card and comes before the card's fill.
+    fn assert_under(ui: &Ui, rect: Rect, what: &str) {
+        let (layer, at, ..) = *shadows(ui).iter().find(|s| s.2 == rect).unwrap_or_else(|| panic!("{what}: no shadow"));
+        let fill = ui.scene().layers[layer]
+            .iter()
+            .position(|it| matches!(&it.primitive, Primitive::Quad { rect: r, .. } if *r == rect))
+            .unwrap_or_else(|| panic!("{what}: the card is not filled in the layer of its shadow"));
+        assert!(at < fill, "{what}: the shadow is drawn before the fill");
+    }
+
+    fn items() -> Vec<MenuItem> {
+        vec![
+            MenuItem::new("Explorer", None, |_| {}).checked(true),
+            MenuItem::submenu("Panels", vec![MenuItem::new("Terminal", None, |_| {})]),
+        ]
+    }
+
+    #[test]
+    fn a_menu_and_its_submenu_each_have_the_float_shadow_under_their_card_and_a_closed_menu_has_none() {
+        let mut ui = Ui::new(Cx::new(Theme::object_dark()), default_keymap(), "Test");
+        ui.set_viewport(800.0, 600.0, 1.0);
+        let state = ui.cx.new_entity(MenuState::default());
+        let open = std::rc::Rc::new(std::cell::Cell::new(false));
+        let id = Id::new("m");
+        let build = {
+            let open = open.clone();
+            move |cx: &mut Cx| {
+                let mut root = div().id(Id::new("app"));
+                if open.get() {
+                    let dismiss: Rc<dyn Fn(&mut Cx)> = Rc::new(|_| {});
+                    let m =
+                        menu(cx, id, "View", &state, Rect::new(10.0, 10.0, 50.0, 20.0), Side::Below, items(), dismiss);
+                    root = root.child(m);
+                }
+                root
+            }
+        };
+        ui.frame(1.0, &mut |cx| build(cx));
+        assert!(shadows(&ui).is_empty(), "no menu, no shadow");
+
+        open.set(true);
+        ui.frame(1.0, &mut |cx| build(cx));
+        ui.frame(1.0, &mut |cx| build(cx));
+        let found = shadows(&ui);
+        assert_eq!(found.len(), 1, "one level open, one shadow");
+        assert!(found[0].0 > 0, "in the layer of the popup, above the view");
+        assert_eq!(found[0].3, 56, "black at 22%");
+        assert_eq!(found[0].4, None, "not clipped");
+        assert_under(&ui, ui.rect_of(id).unwrap(), "menu");
+
+        ui.cx.update(&state, |s, _| s.open = Some(1));
+        for _ in 0..3 {
+            ui.frame(1.0, &mut |cx| build(cx));
+        }
+        let found = shadows(&ui);
+        assert_eq!(found.len(), 2, "two levels open, two shadows");
+        assert!(found[0].1 < found[1].1, "the submenu, above the menu, comes after it");
+        assert_under(&ui, ui.rect_of(id).unwrap(), "menu");
+        assert_under(&ui, ui.rect_of(id.with("1.menu")).unwrap(), "submenu");
+
+        open.set(false);
+        ui.frame(1.0, &mut |cx| build(cx));
+        assert!(shadows(&ui).is_empty(), "closed again, no shadow");
+    }
+
+    #[test]
+    fn a_popup_has_the_float_shadow_that_its_own_clip_does_not_cut() {
+        let mut ui = Ui::new(Cx::new(Theme::object_dark()), default_keymap(), "Test");
+        ui.set_viewport(800.0, 600.0, 1.0);
+        let id = Id::new("p");
+        let build = move |cx: &mut Cx| {
+            let dismiss: Rc<dyn Fn(&mut Cx)> = Rc::new(|_| {});
+            let body = div().size(120.0, 60.0).clip();
+            div().id(Id::new("app")).child(popup(
+                cx,
+                id,
+                "Hint",
+                Rect::new(10.0, 10.0, 50.0, 20.0),
+                Side::Below,
+                0.0,
+                dismiss,
+                body,
+            ))
+        };
+        for _ in 0..2 {
+            ui.frame(1.0, &mut |cx| build(cx));
+        }
+        let found = shadows(&ui);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].2, ui.rect_of(id).unwrap());
+        assert_eq!(found[0].4, None, "the shadow is outside the clip of the popup");
+        assert_under(&ui, ui.rect_of(id).unwrap(), "popup");
     }
 }

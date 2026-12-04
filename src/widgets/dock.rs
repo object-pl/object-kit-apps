@@ -692,6 +692,7 @@ fn draw_drag(
         .col()
         .bg(t.paper)
         .border(t.line_strong)
+        .shadow(crate::tokens::FLOAT)
         .hit_transparent()
         .child(
             div()

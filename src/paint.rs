@@ -35,21 +35,22 @@ impl Paint<'_> {
             let n = &self.laid.nodes[index];
             (n.rect, n.clip)
         };
+        // The shadow goes first and outside the node's own clip: it lies outside the rectangle the clip keeps.
+        if let Some(s) = self.laid.nodes[index].look.shadow {
+            let color = Color::rgba(
+                (s.color >> 16) as u8,
+                (s.color >> 8) as u8,
+                s.color as u8,
+                (s.alpha * 255.0).round() as u8,
+            );
+            self.scene.shadow(rect, color, (s.x, s.y), s.blur);
+        }
         if let Some(c) = clip {
             self.scene.push_clip(c);
         }
         {
             let hovered = self.hover.contains(&index);
             let node = &mut self.laid.nodes[index];
-            if let Some(s) = node.look.shadow {
-                let color = Color::rgba(
-                    (s.color >> 16) as u8,
-                    (s.color >> 8) as u8,
-                    s.color as u8,
-                    (s.alpha * 255.0).round() as u8,
-                );
-                self.scene.shadow(rect, color, (s.x, s.y), s.blur);
-            }
             let bg = if hovered { node.look.hover_bg.or(node.look.bg) } else { node.look.bg };
             if let Some(bg) = bg {
                 match node.look.rounded {
