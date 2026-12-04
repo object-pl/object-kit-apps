@@ -422,3 +422,237 @@ pub const fn roles(product: Product, mode: Mode) -> &'static Roles {
         (Product::Tila, Mode::Dark) => &TILA_DARK,
     }
 }
+
+/// A named theme of the apps from `app-palettes.json` of `@object/themes`: Ember, Tidewater, Contrast Night, Dune,
+/// Parchment, Contrast Day. Light and Dark are not here: they are [`roles`] of a product.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Palette {
+    /// The id kept in settings: `ember`, `contrast-night`.
+    pub id: &'static str,
+    /// The name in a menu.
+    pub name: &'static str,
+    /// A dark base.
+    pub dark: bool,
+    /// Text keeps 7:1 on every surface.
+    pub high_contrast: bool,
+    pub roles: Roles,
+}
+
+/// The ids of the themes of the apps in the order of a menu, Light and Dark first.
+#[rustfmt::skip]
+pub const PALETTE_IDS: [&str; 8] = ["light", "dark", "ember", "tidewater", "contrast-night", "dune", "parchment", "contrast-day"];
+
+/// The named themes that set colours, in the order of [`PALETTE_IDS`].
+pub const PALETTES: [Palette; 6] = [
+    Palette {
+        id: "ember",
+        name: "Ember",
+        dark: true,
+        high_contrast: false,
+        roles: Roles {
+            page: 0x14100d,
+            on_page: 0xf3e8dc,
+            paper: 0x231d19,
+            section: 0x2f2722,
+            section_hover: 0x40352d,
+            hover: 0x2f2722,
+            selected: 0x4f4034,
+            line: 0x4a3f37,
+            line_focus: 0x9a8878,
+            ink: 0xf3e8dc,
+            muted: 0xc6b6a5,
+            disabled: 0xa89887,
+            cue: 0xf2bf7a,
+            note: 0xf4a95e,
+            tabs: 0x2d2520,
+            tab_active: 0x231d19,
+            accent: 0xe8a34a,
+            accent_hover: 0xf2bf7a,
+            accent_active: 0xcf8a32,
+            on_accent: 0x1e1e1e,
+        },
+    },
+    Palette {
+        id: "tidewater",
+        name: "Tidewater",
+        dark: true,
+        high_contrast: false,
+        roles: Roles {
+            page: 0x10161e,
+            on_page: 0xe8eff6,
+            paper: 0x1b2430,
+            section: 0x243142,
+            section_hover: 0x2f4057,
+            hover: 0x243142,
+            selected: 0x35506f,
+            line: 0x3a4b61,
+            line_focus: 0x8199b4,
+            ink: 0xe8eff6,
+            muted: 0xb4c3d3,
+            disabled: 0x9aabbd,
+            cue: 0x8ec2f5,
+            note: 0xf2b27a,
+            tabs: 0x243142,
+            tab_active: 0x1b2430,
+            accent: 0x7fb4f0,
+            accent_hover: 0xa4cbf6,
+            accent_active: 0x5f9ee2,
+            on_accent: 0x1e1e1e,
+        },
+    },
+    Palette {
+        id: "contrast-night",
+        name: "Contrast Night",
+        dark: true,
+        high_contrast: true,
+        roles: Roles {
+            page: 0x1a1a1a,
+            on_page: 0xffffff,
+            paper: 0x000000,
+            section: 0x101010,
+            section_hover: 0x262626,
+            hover: 0x1c1c1c,
+            selected: 0x1f3d73,
+            line: 0x8c8c8c,
+            line_focus: 0xffffff,
+            ink: 0xffffff,
+            muted: 0xe0e0e0,
+            disabled: 0xb0b0b0,
+            cue: 0xffd60a,
+            note: 0xffb454,
+            tabs: 0x141414,
+            tab_active: 0x000000,
+            accent: 0xffd60a,
+            accent_hover: 0xffe65c,
+            accent_active: 0xe0bb00,
+            on_accent: 0x000000,
+        },
+    },
+    Palette {
+        id: "dune",
+        name: "Dune",
+        dark: false,
+        high_contrast: false,
+        roles: Roles {
+            page: 0x1f3a40,
+            on_page: 0xffffff,
+            paper: 0xf2efdc,
+            section: 0xe8e4cc,
+            section_hover: 0xdad5b6,
+            hover: 0xe8e4cc,
+            selected: 0xc5dbe0,
+            line: 0xcbc6a6,
+            line_focus: 0x7b775f,
+            ink: 0x1c3438,
+            muted: 0x4d5e62,
+            disabled: 0x6b6f63,
+            cue: 0x176a85,
+            note: 0x8a4a07,
+            tabs: 0xe8e4cc,
+            tab_active: 0xf2efdc,
+            accent: 0x5fb0cf,
+            accent_hover: 0x8cc8de,
+            accent_active: 0x4296b6,
+            on_accent: 0x1e1e1e,
+        },
+    },
+    Palette {
+        id: "parchment",
+        name: "Parchment",
+        dark: false,
+        high_contrast: false,
+        roles: Roles {
+            page: 0x3a291b,
+            on_page: 0xf3e7cf,
+            paper: 0xf3e7cf,
+            section: 0xeadcc0,
+            section_hover: 0xdccaa4,
+            hover: 0xeadcc0,
+            selected: 0xd4c8e0,
+            line: 0xd0bf9c,
+            line_focus: 0x85745a,
+            ink: 0x3a291b,
+            muted: 0x5c4a38,
+            disabled: 0x74644f,
+            cue: 0x5b3f8c,
+            note: 0x8a4300,
+            tabs: 0xe9dabd,
+            tab_active: 0xf3e7cf,
+            accent: 0xd9a441,
+            accent_hover: 0xe6bf72,
+            accent_active: 0xbf8a28,
+            on_accent: 0x1e1e1e,
+        },
+    },
+    Palette {
+        id: "contrast-day",
+        name: "Contrast Day",
+        dark: false,
+        high_contrast: true,
+        roles: Roles {
+            page: 0x000000,
+            on_page: 0xffffff,
+            paper: 0xffffff,
+            section: 0xf2f2f2,
+            section_hover: 0xdedede,
+            hover: 0xececec,
+            selected: 0xbcd8ff,
+            line: 0x6e6e6e,
+            line_focus: 0x000000,
+            ink: 0x000000,
+            muted: 0x2e2e2e,
+            disabled: 0x5c5c5c,
+            cue: 0x0a3fa8,
+            note: 0x7a3a00,
+            tabs: 0xefefef,
+            tab_active: 0xffffff,
+            accent: 0x8fc1ff,
+            accent_hover: 0xb3d5ff,
+            accent_active: 0x6aa8f5,
+            on_accent: 0x000000,
+        },
+    },
+];
+
+/// The palette with this id, when it sets colours (not `light` or `dark`).
+pub fn palette(id: &str) -> Option<&'static Palette> {
+    PALETTES.iter().find(|p| p.id == id)
+}
+
+/// The CSS custom properties (without `--`) that are roles of [`Roles`], in the order of its fields.
+#[rustfmt::skip]
+pub const ROLE_TOKENS: [&str; 20] = ["bg-base", "text-main", "paper", "surface-section", "surface-section-hover", "paper-fill-hover", "paper-fill-selected", "paper-line", "paper-line-focus", "text-dark", "paper-text-muted", "paper-disabled-ink", "paper-cue", "paper-orange", "paper-tabs", "paper-tab-active", "color-accent", "color-accent-light", "color-accent-active", "color-on-accent"];
+
+/// Every token a palette of `@object/themes` may set: the roles, and the ones the kit has no role for.
+#[rustfmt::skip]
+pub const PALETTE_TOKENS: &[&str] = &["bg-base", "color-accent", "color-accent-active", "color-accent-light", "color-on-accent", "paper", "paper-card", "paper-card-hover", "paper-cue", "paper-disabled-ink", "paper-fill-hover", "paper-fill-selected", "paper-line", "paper-line-focus", "paper-orange", "paper-tab-active", "paper-tabs", "paper-teal", "paper-text-muted", "surface-section", "surface-section-hover", "text-dark", "text-main"];
+
+impl Roles {
+    /// Sets the role that a CSS custom property (without `--`) names. False when the token is not a role.
+    pub fn set_token(&mut self, token: &str, value: u32) -> bool {
+        match token {
+            "bg-base" => self.page = value,
+            "text-main" => self.on_page = value,
+            "paper" => self.paper = value,
+            "surface-section" => self.section = value,
+            "surface-section-hover" => self.section_hover = value,
+            "paper-fill-hover" => self.hover = value,
+            "paper-fill-selected" => self.selected = value,
+            "paper-line" => self.line = value,
+            "paper-line-focus" => self.line_focus = value,
+            "text-dark" => self.ink = value,
+            "paper-text-muted" => self.muted = value,
+            "paper-disabled-ink" => self.disabled = value,
+            "paper-cue" => self.cue = value,
+            "paper-orange" => self.note = value,
+            "paper-tabs" => self.tabs = value,
+            "paper-tab-active" => self.tab_active = value,
+            "color-accent" => self.accent = value,
+            "color-accent-light" => self.accent_hover = value,
+            "color-accent-active" => self.accent_active = value,
+            "color-on-accent" => self.on_accent = value,
+            _ => return false,
+        }
+        true
+    }
+}

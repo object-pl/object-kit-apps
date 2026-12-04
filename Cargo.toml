@@ -3,7 +3,7 @@
 [package]
 name = "object-kit-apps"
 description = "Object UI kit for native and browser apps: elements, layout, widgets, docking, accessibility tree, a wgpu renderer and the Object design tokens"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.91"
@@ -23,6 +23,8 @@ taffy = { version = "0.16", default-features = false, features = ["std", "taffy_
 accesskit = "0.25"
 unicode-width = "0.2"
 unicode-segmentation = "1"
+# Reads the JSON of a theme file (Theme::from_palette_json) and, in examples/gen_tokens.rs, the tokens.
+serde_json = "1"
 # Rustaco 1.x additions for the text area (painter, input, accessibility) live on a branch until
 # they are published. Taco names the same branch, so both resolve to one copy.
 rustaco-core = { version = "1", git = "https://github.com/object-pl/rustaco", branch = "taco-phase1" }
@@ -33,6 +35,3 @@ rustaco-input = { version = "0.1", git = "https://github.com/object-pl/rustaco",
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wgpu = { version = "30", default-features = false, features = ["wgsl", "webgl", "webgpu"] }
 
-[dev-dependencies]
-# Only the token generator (examples/gen_tokens.rs) reads JSON.
-serde_json = "1"

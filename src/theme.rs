@@ -246,7 +246,7 @@ pub fn audit(t: &Theme) -> Vec<String> {
     failed
 }
 
-fn intern(s: String) -> &'static str {
+pub(crate) fn intern(s: String) -> &'static str {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     static NAMES: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();

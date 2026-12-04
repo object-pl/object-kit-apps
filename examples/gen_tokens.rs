@@ -8,10 +8,14 @@
 //! match `<html data-theme="dark">`), then, in dark, its `[data-theme="dark"]` rules; `var(--x)`
 //! is followed through the final map.
 //!
+//! A third input, `app-palettes.json`, holds the named app themes (Ember, Tidewater, ...). Each one
+//! that sets tokens becomes a [`Palette`] of `tokens::PALETTES`: its roles are the tokens it names, by
+//! the same table of CSS names as the products. It must name every role.
+//!
 //! ```text
 //! cargo run --example gen_tokens                 # writes src/tokens.rs
 //! cargo run --example gen_tokens -- --check      # exits 1 when src/tokens.rs is out of date
-//! cargo run --example gen_tokens -- --tokens <tokens.json> --products <dir> --out <file>
+//! cargo run --example gen_tokens -- --tokens <tokens.json> --products <dir> --palettes <app-palettes.json> --out <file>
 //! ```
 //!
 //! The default paths are the ones of the object-system monorepo. The output is committed, so the
@@ -62,6 +66,7 @@ type Map = BTreeMap<String, String>;
 fn main() {
     let mut tokens = PathBuf::from("../../Applications/object-themes/kit/tokens/tokens.json");
     let mut products = PathBuf::from("../../Applications/object-themes/themes/src/products");
+    let mut palettes = PathBuf::from("../../Applications/object-themes/themes/src/palettes/app-palettes.json");
     let mut out = PathBuf::from("src/tokens.rs");
     let mut check = false;
     let mut args = std::env::args().skip(1);
@@ -70,11 +75,12 @@ fn main() {
             "--check" => check = true,
             "--tokens" => tokens = args.next().expect("--tokens needs a path").into(),
             "--products" => products = args.next().expect("--products needs a path").into(),
+            "--palettes" => palettes = args.next().expect("--palettes needs a path").into(),
             "--out" => out = args.next().expect("--out needs a path").into(),
             other => panic!("unknown argument {other}"),
         }
     }
-    let text = generate(&tokens, &products);
+    let text = generate(&tokens, &products, &palettes);
     if check {
         let have = std::fs::read_to_string(&out).unwrap_or_default().replace("\r\n", "\n");
         if have != text {
@@ -88,7 +94,7 @@ fn main() {
     }
 }
 
-fn generate(tokens: &Path, products: &Path) -> String {
+fn generate(tokens: &Path, products: &Path, palettes: &Path) -> String {
     let json: Value =
         serde_json::from_str(&std::fs::read_to_string(tokens).expect("read tokens.json")).expect("tokens.json is JSON");
     let (light, dark) = flatten(&json);
@@ -203,7 +209,82 @@ fn generate(tokens: &Path, products: &Path) -> String {
         let _ = writeln!(s, "        (Product::{variant}, Mode::{mode}) => &{name},");
     }
     s.push_str("    }\n}\n");
+    palettes_section(&mut s, palettes);
     s
+}
+
+/// The named app themes: `Palette`, `PALETTES`, `PALETTE_IDS`, `palette()`, and the table that maps a CSS custom
+/// property to a role (`Roles::set_token`, `ROLE_TOKENS`, `PALETTE_TOKENS`) for the loader of a user's theme file.
+fn palettes_section(s: &mut String, path: &Path) {
+    let json: Value =
+        serde_json::from_str(&std::fs::read_to_string(path).expect("read app-palettes.json")).expect("a JSON file");
+    let list = json["palettes"].as_array().expect("app-palettes.json has a palettes list");
+    let mut ids = Vec::new();
+    let mut named = Vec::new();
+    let mut known: Vec<String> = Vec::new();
+    for p in list {
+        let id = p["id"].as_str().expect("a palette id");
+        ids.push(id.to_owned());
+        let tokens = p["tokens"].as_object().expect("palette tokens");
+        for k in tokens.keys() {
+            if !known.contains(k) {
+                known.push(k.clone());
+            }
+        }
+        if !tokens.is_empty() {
+            named.push(p);
+        }
+    }
+    s.push_str("\n/// A named theme of the apps from `app-palettes.json` of `@object/themes`: Ember, Tidewater, Contrast Night, Dune,\n");
+    s.push_str("/// Parchment, Contrast Day. Light and Dark are not here: they are [`roles`] of a product.\n");
+    s.push_str("#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct Palette {\n    /// The id kept in settings: `ember`, `contrast-night`.\n    pub id: &'static str,\n    /// The name in a menu.\n    pub name: &'static str,\n    /// A dark base.\n    pub dark: bool,\n    /// Text keeps 7:1 on every surface.\n    pub high_contrast: bool,\n    pub roles: Roles,\n}\n\n");
+    let _ = writeln!(
+        s,
+        "/// The ids of the themes of the apps in the order of a menu, Light and Dark first.\n#[rustfmt::skip]\npub const PALETTE_IDS: [&str; {}] = {ids:?};\n",
+        ids.len()
+    );
+    let _ = writeln!(
+        s,
+        "/// The named themes that set colours, in the order of [`PALETTE_IDS`].\npub const PALETTES: [Palette; {}] = [",
+        named.len()
+    );
+    for p in &named {
+        let tokens = p["tokens"].as_object().expect("tokens");
+        let _ = writeln!(
+            s,
+            "    Palette {{\n        id: {:?},\n        name: {:?},\n        dark: {},\n        high_contrast: {},\n        roles: Roles {{",
+            p["id"].as_str().unwrap(),
+            p["name"].as_str().expect("a palette name"),
+            p["base"].as_str().expect("a palette base") == "dark",
+            p["highContrast"].as_bool().unwrap_or(false),
+        );
+        for (field, css, _) in ROLES {
+            let value = tokens
+                .get(*css)
+                .and_then(Value::as_str)
+                .unwrap_or_else(|| panic!("palette {} does not set --{css}", p["id"]));
+            let _ = writeln!(s, "            {field}: {},", hex(value, css));
+        }
+        s.push_str("        },\n    },\n");
+    }
+    s.push_str("];\n\n");
+    s.push_str("/// The palette with this id, when it sets colours (not `light` or `dark`).\npub fn palette(id: &str) -> Option<&'static Palette> {\n    PALETTES.iter().find(|p| p.id == id)\n}\n\n");
+    let roles: Vec<String> = ROLES.iter().map(|r| format!("{:?}", r.1)).collect();
+    let _ = writeln!(
+        s,
+        "/// The CSS custom properties (without `--`) that are roles of [`Roles`], in the order of its fields.\n#[rustfmt::skip]\npub const ROLE_TOKENS: [&str; {}] = [{}];\n",
+        ROLES.len(),
+        roles.join(", ")
+    );
+    let _ = writeln!(
+        s,
+        "/// Every token a palette of `@object/themes` may set: the roles, and the ones the kit has no role for.\n#[rustfmt::skip]\npub const PALETTE_TOKENS: &[&str] = &{known:?};\n"
+    );
+    s.push_str("impl Roles {\n    /// Sets the role that a CSS custom property (without `--`) names. False when the token is not a role.\n    pub fn set_token(&mut self, token: &str, value: u32) -> bool {\n        match token {\n");
+    for (field, css, _) in ROLES {
+        let _ = writeln!(s, "            {css:?} => self.{field} = value,");
+    }
+    s.push_str("            _ => return false,\n        }\n        true\n    }\n}\n");
 }
 
 #[derive(PartialEq, Clone, Copy)]
