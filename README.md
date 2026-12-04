@@ -1,0 +1,131 @@
+# object-kit-apps
+
+Rust UI kit for native and browser apps: elements, layout, widgets, docking, an accessibility tree, a wgpu renderer and the Object design tokens. It is the Rust counterpart of the React kit `@object/kit-editor`: the same look and the same rules, drawn by another technology. A separate kit serves websites; this one is for apps.
+
+```rust
+use object_kit_apps::{Cx, Mode, Product, Theme};
+
+let theme = Theme::new(Product::Phenome, Mode::Dark);
+let mut cx = Cx::new(theme);
+object_kit_apps::fonts::register(&mut cx);
+```
+
+The app picks the product, as with the React kit: Object (teal and orange), Phenome (navy and saffron), Fraxin (olive and cream), Tila (terracotta and cream). The kit never names a product of its own. [`Theme::new`] binds the roles of that product in light or dark; [`Theme::from_roles`] takes roles an app brings, and [`audit`] checks any theme against the contrast rules below.
+
+The crate is MIT-licensed. Dependencies are MIT, BSD or Apache. The fonts in `assets/fonts` keep their own licences (SIL OFL 1.1 for IBM Plex and Major Mono Display, MIT for Phosphor), each next to the file.
+
+## Distribution
+
+The kit is not published to crates.io or to a registry. It is a git dependency on this repository, pinned to a tag or a revision:
+
+```toml
+[dependencies]
+object-kit-apps = { git = "https://github.com/object-pl/object-kit-apps", tag = "v0.1.0" }
+```
+
+The text area comes from Rustaco, whose 1.x additions for it live on the branch `taco-phase1` until they are published. `Cargo.toml` names that branch, so an app that also uses Rustaco directly must name the same branch to get one copy of its types.
+
+This repository is a mirror. Its source of truth is `code/Libraries/kit-editor-rs` in the Object monorepo; each verified change there is split out and pushed here. A pull request against the mirror cannot be merged as it is: send it to the monorepo.
+
+## Rules implemented
+
+The rules are those of `@object/kit-editor`. What the Rust kit draws today is listed in "Components"; the rest of the React rules are phase 2.
+
+- Cards: a 1px frame in `line`, paper fill, square corners, no shadow. The gap between two cards is 4px and is the splitter: drag, arrows by 8px, Shift by 32px, Home and End. A splitter draws a 1px line in the middle of the gap while it is hovered, dragged or focused.
+- Docking is a tree of splits with a weight on every child. A panel is dragged by its header; the four zones of the panel under the pointer and the edges of the work area are marked, a preview shows the rectangle the panel will take, release drops it, Escape cancels. The `...` menu of a header is the keyboard path. A double-click on a header maximizes the panel.
+- Measures: top bar 40px, rail 44px with 32px buttons, panel header 32px (mono 11px, 600, capitals), controls and rows 24px, text 12px on 16px lines. Touch themes use 36px rows, 40px controls and headers, 10px splitter grab areas.
+- Icons: Phosphor Thin only, drawn as glyphs of the bundled font, 16px, or 12px in small controls. The size and stroke come from the tokens.
+- Focus is a 1px outline in the ink. Status and severity use an icon and a word, never colour alone. No role is a green or a red.
+- Colours: every control uses the role tokens of the matching `@object/kit` control (see "Tokens"). The primary button is the accent fill with a neutral label; every other control has a paper fill, an ink line and the hover, selected and disabled steps of the paper. A label is never the accent or a product colour.
+- Every widget sets an accessibility node (AccessKit). `A11yTree` is the test helper that asserts on the result.
+- Menus keep to the same rules as in the React kit: a `...` menu in every panel header, submenus by hover, Enter, Space or ArrowRight, Left and Right between the menus of a menu bar.
+
+## Components
+
+Status: done (in the kit and tested), todo (phase 2), not applicable (with the reason).
+
+| React (`@object/kit-editor`) | Rust (`object_kit_apps`) | Status |
+| --- | --- | --- |
+| `EditorShell` | `widgets::dock`, `DockState`, `dock::Layout` | done: tree of splits, drag docking, `...` menu, maximize. The shell around it (top bar, rail, stored layout) is composed by the app |
+| `Panel` | `widgets::panel`, `panel_with`, `PanelHeader` | done |
+| `PanelSection` | | todo |
+| `DockZones` | `dock::zone_at`, `drop_target_at`, `drop_dots`, `preview_box` | done |
+| `Splitter` | `widgets::split`, `SplitState`, `dock::resize_pair`, `splitter_key` | done |
+| `TopBar` | | todo (apps compose it from `div`, `icon_button` and `menu` today) |
+| `ProductMark` | `fonts::MAJOR_MONO_DISPLAY`, `fonts::MARK_FAMILY` | todo (the font is bundled, the element is not) |
+| `MenuBar`, `Menu` | `widgets::menu`, `popup`, `MenuItem`, `MenuState` | done |
+| `ThemeSwitch`, `LanguageMenu` | | todo |
+| `IconRail` | `widgets::icon_button` in a column | todo (no rail element) |
+| `Button` | `widgets::button`, `ButtonKind` | done |
+| `IconButton` | `widgets::icon_button`, `segment` | done |
+| `TextField` | `widgets::input`, `InputState`, `InputLook` | done |
+| `Toggle` | `widgets::toggle` | done |
+| `SegmentedControl` | `widgets::segment` | done as a single segment; the group is composed by the app |
+| `Select` | | todo |
+| `Field` | | todo |
+| `Checkbox` | | todo |
+| `Badge`, `Separator` | | todo |
+| `ZoomControl`, `StatusSlot` | `widgets::status_region`, `status_bar` | done for the status line; `ZoomControl` is todo |
+| `FloatingTools` | | todo |
+| `CanvasView` | `canvas` (an element that draws into the scene) | todo as a pan and zoom view |
+| `Tree` | `widgets::tree`, `TreeState`, `TreeNode`, `TreeCallbacks` | done |
+| `ItemList` | `widgets::list`, `ListState` | done |
+| `PropertyGrid`, `StatusValue`, `LinkValue` | | todo |
+| `ProblemsList`, `Console` | | todo (built from `list` by the app) |
+| `CodePane` | `widgets::editor_slot`, `RustacoEditor`, `DiagnosticSeverity` | done: the Rustaco text area as an element, with diagnostics |
+| `Table`, `EmptyState` | | todo |
+| `ConfirmDialog`, `useConfirm` | | todo |
+| `useTheme` | `Cx::theme`, `Theme::new` | done: a theme is a value on the context; there is no cookie or `data-theme` |
+| Tabs (`@object/kit-editor` has none; the shell panels carry them) | `widgets::tabs`, `TabsState`, `TabsLook` | done |
+| Diff view (none in React) | `widgets::diff_view`, `DiffModel`, `DiffState` | done |
+| Scroll | `widgets::Scroll`, `HasScroll` | done |
+| CSS cascade layers, `structure.css` | | not applicable: there is no CSS; the measures are in `Theme` and in the widgets |
+| Vite plugin `kitEditorRuntime`, run-time loading of the kit | | not applicable: a Rust app links the kit |
+| Browser tests (Playwright) | `cargo test` on `Ui` with the headless renderer; see "Develop" | done for the tests that exist; the visual tests of each widget are todo |
+
+Not part of the kit: the pure logic of the React package that already has a Rust form (`dock::normalize`, `dock::drop_target_at`, `dock::preview_box`, `dock::resize_pair`) is exported as it is; `tokenize`, `highlight` and the language scanners belong to Rustaco.
+
+The icon set is a closed enum (`icons::Icon`) that still carries the names Taco gave its glyphs (`Tasks`, `Tests`, `Agents`, `Changes`, `Group`, ...). Phase 2 replaces it with the Phosphor names.
+
+## Tokens
+
+All colours, the two font families, the one shadow and the three icon sizes come from `@object/themes`. They are not written by hand anywhere in the kit.
+
+`src/tokens.rs` is generated by `examples/gen_tokens.rs` from `kit/tokens/tokens.json` of `@object/themes` (production copy: `https://themes.apps.object.pl/api/kit/tokens.json`) and from the product sheets `themes/src/products/*.css`. The Object product is the tokens themselves; a product sheet rebinds roles to steps of a scale. For a product and a mode the generator resolves roles the way a browser does: the base value of the mode, then the sheet's `:root` rules (which also match a dark page), then in dark its `[data-theme="dark"]` rules, and follows every `var(--x)`. The output is committed, so the mirror builds without the monorepo, and CI fails when the file differs from what the generator writes.
+
+```
+cargo run --example gen_tokens               # writes src/tokens.rs (monorepo paths)
+cargo run --example gen_tokens -- --check    # exit 1 when it is out of date
+```
+
+| `Theme` field | Token |
+| --- | --- |
+| `canvas` | `--bg-base` |
+| `on_canvas` | `--text-main` |
+| `paper`, `tab_active` | `--paper`, `--paper-tab-active` |
+| `raised`, `raised_hover` | `--surface-section`, `--surface-section-hover` |
+| `hover`, `selection` | `--paper-fill-hover`, `--paper-fill-selected` |
+| `line`, `line_strong` | `--paper-line`, `--paper-line-focus` |
+| `text`, `text_muted`, `disabled` | `--text-dark`, `--paper-text-muted`, `--paper-disabled-ink` |
+| `cue`, `note` | `--paper-cue`, `--paper-orange` |
+| `tabs` | `--paper-tabs` |
+| `accent`, `accent_hover`, `accent_active`, `on_accent` | `--color-accent`, `--color-accent-light`, `--color-accent-active`, `--color-on-accent` |
+| `focus` | `--text-dark` |
+
+These are the `--ke-*` roles of the React kit (`structure.css`), so a Rust app and a React app of one product show the same colours. The scales (`tokens::scale::TEAL_500`, ...) are exported for apps that need a step.
+
+Two things the tokens do not promise: the primary button of the cream products (Fraxin, Tila) is close to the paper in light mode, so its 1px ink line is what sets it apart, and the kit tests do not require the action fill to differ from the paper in lightness. `theme::audit` is the contrast check every theme of the kit passes in its tests: text pairs 4.5:1, frames, cues, disabled text and the focus outline 3:1, fills told apart, the open tab the colour of the sheet, 7:1 for a high-contrast theme. An app that adds its own themes runs it on them.
+
+## Develop
+
+```
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo run --example gen_tokens -- --check
+cargo run --example text_png -- out.png     # draws text offscreen with the wgpu renderer
+```
+
+The tests run without a window: the scene is plain data and `Ui` routes events given to it. Drawing a frame through wgpu (`Renderer`) needs an adapter; the tests that do skip themselves when there is none. Text shaping uses system fonts for fallback (CJK, emoji); on Linux install `fonts-noto-cjk` and `fonts-noto-color-emoji`.
+
+A change inside this directory needs a new `version` in `Cargo.toml` and a release note `code/ui-releases/object-kit-apps-<version>.json` in the monorepo (`name`, `version`, `bump`, `summary`); the version tag `v<version>` is set on the mirror by CI.
