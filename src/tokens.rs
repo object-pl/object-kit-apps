@@ -4,7 +4,21 @@
 //! sheets). Do not edit; change the tokens and run `cargo run --example gen_tokens`. CI checks
 //! that this file is up to date. Colours are `0xRRGGBB`.
 
-/// The one shadow of everything that floats over a view. Cards have none.
+/// A drop shadow: offset, blur radius and colour with its opacity, in logical pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shadow {
+    pub x: f32,
+    pub y: f32,
+    pub blur: f32,
+    /// `0xRRGGBB`.
+    pub color: u32,
+    /// 0 to 1.
+    pub alpha: f32,
+}
+
+/// `--shadow-float`: the one shadow of everything that floats over a view (a dialog, a menu). Cards have none.
+pub const FLOAT: Shadow = Shadow { x: 0.0, y: 1.0, blur: 3.0, color: 0x000000, alpha: 0.22 };
+/// `--shadow-float` as written in the tokens.
 pub const SHADOW_FLOAT: &str = "0 1px 3px rgb(0 0 0 / 22%)";
 /// Font families of `--font-sans`, in order.
 pub const FONT_SANS: &[&str] = &["IBM Plex Sans", "-apple-system", "BlinkMacSystemFont", "sans-serif"];

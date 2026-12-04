@@ -613,4 +613,18 @@ mod tests {
         s.text(&text, (0.0, 0.0), Color::hex(0xffffff));
         assert!(r.render_to_image(&s, (100, 30), 1.0, Color::hex(0)).is_ok());
     }
+
+    #[test]
+    fn draws_a_soft_shadow_that_is_full_inside_half_at_the_edge_and_gone_past_the_blur() {
+        let Some(mut r) = renderer() else { return };
+        let mut s = Scene::new();
+        s.shadow(Rect::new(20.0, 20.0, 20.0, 20.0), Color::hex(0xffffff), (0.0, 0.0), 4.0);
+        let img = r.render_to_image(&s, (60, 60), 1.0, Color::hex(0x000000)).unwrap();
+        assert!(img.pixel(30, 30)[0] >= 250, "inside: {:?}", img.pixel(30, 30));
+        let edge = img.pixel(39, 30)[0];
+        assert!((90..=170).contains(&edge), "at the edge: {edge}");
+        let soft = img.pixel(42, 30)[0];
+        assert!(soft > 0 && soft < edge, "in the blur: {soft}");
+        assert_eq!(img.pixel(46, 30)[0], 0, "past the blur");
+    }
 }

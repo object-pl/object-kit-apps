@@ -77,7 +77,7 @@ fn fs_glyph(in: GlyphOut) -> @location(0) vec4<f32> {
 // and radii (top left, top right, bottom right, bottom left); the coverage of the pixel comes from the
 // signed distance to its edge, so the curve is antialiased over one pixel. `extra.y` is the mode:
 // 0 the inside, 1 a line of width `extra.x` inside the edge, 2 the outside (the vertices only cover the
-// corner squares). The same arithmetic is `RoundedVertex::coverage` in frame.rs.
+// corner squares), 3 a soft shadow whose blur radius is `extra.x`. The same arithmetic is `RoundedVertex::coverage` in frame.rs.
 
 struct RoundedIn {
     @location(0) position: vec2<f32>,
@@ -121,7 +121,9 @@ fn fs_rounded(in: RoundedOut) -> @location(0) vec4<f32> {
     let d = min(max(d2.x, d2.y), 0.0) + length(max(d2, vec2<f32>(0.0, 0.0))) - r;
     let fill = clamp(0.5 - d, 0.0, 1.0);
     var coverage = fill;
-    if (in.extra.y > 1.5) {
+    if (in.extra.y > 2.5) {
+        coverage = 1.0 - smoothstep(-in.extra.x, in.extra.x, d);
+    } else if (in.extra.y > 1.5) {
         coverage = clamp(0.5 + d, 0.0, 1.0);
     } else if (in.extra.y > 0.5) {
         coverage = fill * clamp(d + in.extra.x + 0.5, 0.0, 1.0);

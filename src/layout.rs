@@ -214,7 +214,11 @@ fn flatten(
 /// when only that fits, and always inside the window.
 pub(crate) fn place(anchor: Rect, side: Side, size: (f32, f32), viewport: (f32, f32)) -> (f32, f32) {
     let (w, h) = size;
+    if side == Side::Center {
+        return (((viewport.0 - w) / 2.0).max(0.0), ((viewport.1 - h) / 2.0).max(0.0));
+    }
     let at = |s: Side| match s {
+        Side::Center => (anchor.x, anchor.y),
         Side::Below => (anchor.x, anchor.bottom()),
         Side::Above => (anchor.x, anchor.y - h),
         Side::Right => (anchor.right(), anchor.y),
@@ -222,6 +226,7 @@ pub(crate) fn place(anchor: Rect, side: Side, size: (f32, f32), viewport: (f32, 
     };
     let fits = |p: (f32, f32)| p.0 >= 0.0 && p.1 >= 0.0 && p.0 + w <= viewport.0 && p.1 + h <= viewport.1;
     let opposite = match side {
+        Side::Center => Side::Center,
         Side::Below => Side::Above,
         Side::Above => Side::Below,
         Side::Right => Side::Left,

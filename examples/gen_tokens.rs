@@ -99,8 +99,21 @@ fn generate(tokens: &Path, products: &Path) -> String {
     s.push_str("//! sheets). Do not edit; change the tokens and run `cargo run --example gen_tokens`. CI checks\n");
     s.push_str("//! that this file is up to date. Colours are `0xRRGGBB`.\n\n");
 
-    s.push_str("/// The one shadow of everything that floats over a view. Cards have none.\n");
-    let _ = writeln!(s, "pub const SHADOW_FLOAT: &str = {:?};", light["shadow-float"]);
+    s.push_str("/// A drop shadow: offset, blur radius and colour with its opacity, in logical pixels.\n");
+    s.push_str("#[derive(Clone, Copy, Debug, PartialEq)]\npub struct Shadow {\n    pub x: f32,\n    pub y: f32,\n");
+    s.push_str(
+        "    pub blur: f32,\n    /// `0xRRGGBB`.\n    pub color: u32,\n    /// 0 to 1.\n    pub alpha: f32,\n}\n\n",
+    );
+    let (x, y, blur, color, alpha) = parse_shadow(&light["shadow-float"]);
+    let _ = writeln!(
+        s,
+        "/// `--shadow-float`: the one shadow of everything that floats over a view (a dialog, a menu). Cards have none.\npub const FLOAT: Shadow = Shadow {{ x: {x:?}, y: {y:?}, blur: {blur:?}, color: 0x{color:06x}, alpha: {alpha:?} }};"
+    );
+    let _ = writeln!(
+        s,
+        "/// `--shadow-float` as written in the tokens.\npub const SHADOW_FLOAT: &str = {:?};",
+        light["shadow-float"]
+    );
     for (name, key) in [("FONT_SANS", "font-sans"), ("FONT_MONO", "font-mono")] {
         let families = json_list(&json, key);
         let _ = writeln!(s, "/// Font families of `--{key}`, in order.\npub const {name}: &[&str] = &{families:?};");
@@ -313,4 +326,21 @@ fn hex(value: &str, what: &str) -> String {
     let h = value.strip_prefix('#').unwrap_or_else(|| panic!("{what} is {value:?}, not an opaque #rrggbb"));
     assert_eq!(h.len(), 6, "{what} is {value:?}, not an opaque #rrggbb");
     format!("0x{}", h.to_lowercase())
+}
+
+/// `0 1px 3px rgb(0 0 0 / 22%)`: x, y and blur in px, then a colour as `rgb(r g b / a%)`.
+fn parse_shadow(value: &str) -> (f32, f32, f32, u32, f32) {
+    let (lengths, color) =
+        value.split_once("rgb(").unwrap_or_else(|| panic!("shadow {value:?}: expected rgb(r g b / a%)"));
+    let px: Vec<f32> = lengths
+        .split_whitespace()
+        .map(|p| p.trim_end_matches("px").parse().unwrap_or_else(|_| panic!("shadow {value:?}: bad length {p}")))
+        .collect();
+    assert_eq!(px.len(), 3, "shadow {value:?}: expected x, y and blur");
+    let (rgb, alpha) =
+        color.trim_end_matches(')').split_once('/').unwrap_or_else(|| panic!("shadow {value:?}: no alpha"));
+    let c: Vec<u32> = rgb.split_whitespace().map(|n| n.parse().expect("a channel")).collect();
+    assert_eq!(c.len(), 3, "shadow {value:?}: three channels");
+    let alpha = alpha.trim().trim_end_matches('%').parse::<f32>().expect("an alpha") / 100.0;
+    (px[0], px[1], px[2], c[0] << 16 | c[1] << 8 | c[2], alpha)
 }

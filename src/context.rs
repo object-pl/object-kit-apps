@@ -11,7 +11,7 @@
 use std::any::Any;
 use std::marker::PhantomData;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::render::{Rect, TextSystem};
 
@@ -112,6 +112,9 @@ pub struct Cx {
     clipboard_writes: u64,
     chrome: WindowChrome,
     window_requests: Vec<WindowRequest>,
+    /// Open dialogs and the element that had the focus when each opened, and the dialogs built in this pass.
+    dialogs: HashMap<Id, Option<Id>>,
+    dialogs_built: HashSet<Id>,
 }
 
 impl Cx {
@@ -133,6 +136,8 @@ impl Cx {
             clipboard: String::new(),
             clipboard_writes: 0,
             chrome: WindowChrome::default(),
+            dialogs: HashMap::new(),
+            dialogs_built: HashSet::new(),
             window_requests: Vec::new(),
         }
     }
@@ -272,6 +277,38 @@ impl Cx {
 
     pub(crate) fn set_focused(&mut self, id: Option<Id>) {
         self.focused = id;
+    }
+
+    /// Notes that the dialog `id` is built. The element that has the focus the first time it is built is the opener:
+    /// the focus goes back to it when the dialog is no longer built.
+    pub(crate) fn dialog_built(&mut self, id: Id) {
+        self.dialogs_built.insert(id);
+        let focused = self.focused;
+        self.dialogs.entry(id).or_insert(focused);
+    }
+
+    /// Sets the element the focus returns to when the dialog `id` closes, for a dialog opened from something that
+    /// does not keep the focus (a menu item).
+    pub fn set_dialog_opener(&mut self, id: Id, opener: Id) {
+        self.dialogs.insert(id, Some(opener));
+    }
+
+    pub(crate) fn begin_dialog_pass(&mut self) {
+        self.dialogs_built.clear();
+    }
+
+    /// The openers of the dialogs that were open in the last frame and are gone now.
+    pub(crate) fn take_closed_dialogs(&mut self) -> Vec<Id> {
+        let built = &self.dialogs_built;
+        let mut openers = Vec::new();
+        self.dialogs.retain(|id, opener| {
+            let keep = built.contains(id);
+            if !keep && let Some(o) = opener {
+                openers.push(*o);
+            }
+            keep
+        });
+        openers
     }
 
     /// Asks for the element with this id to get keyboard focus after the current event.

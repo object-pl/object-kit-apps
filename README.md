@@ -37,6 +37,7 @@ The rules are those of `@object/kit-editor`. What the Rust kit draws today is li
 - Icons: Phosphor Thin only, drawn as glyphs of the bundled font, 16px, or 12px in small controls. The size and stroke come from the tokens.
 - Focus is a 1px outline in the ink. Status and severity use an icon and a word, never colour alone. No role is a green or a red.
 - Colours: every control uses the role tokens of the matching `@object/kit` control (see "Tokens"). The primary button is the accent fill with a neutral label; every other control has a paper fill, an ink line and the hover, selected and disabled steps of the paper. A label is never the accent or a product colour.
+- Floating windows (`widgets::dialog`): a header like a panel header (32px, the title in mono capitals) with a close button, a 1px frame in the strong line colour and the one shadow of the design system, `--shadow-float` (`tokens::FLOAT`: 0 1px 3px, black at 22%), centred in the window horizontally and vertically and again after a resize. Escape, the close button and a press outside close it and the focus returns to the element that had it. Menus, completion lists and hovers are not dialogs. The renderer draws the shadow (`Scene::shadow`, a soft rounded shape on the existing pipeline, no cost when unused).
 - Every widget sets an accessibility node (AccessKit). `A11yTree` is the test helper that asserts on the result.
 - Menus keep to the same rules as in the React kit: a `...` menu in every panel header, submenus by hover, Enter, Space or ArrowRight, Left and Right between the menus of a menu bar.
 
@@ -74,7 +75,7 @@ Status: done (in the kit and tested), todo (phase 2), not applicable (with the r
 | `ProblemsList`, `Console` | | todo (built from `list` by the app) |
 | `CodePane` | `widgets::editor_slot`, `RustacoEditor`, `DiagnosticSeverity` | done: the Rustaco text area as an element, with diagnostics |
 | `Table`, `EmptyState` | | todo |
-| `ConfirmDialog`, `useConfirm` | | todo |
+| `ConfirmDialog`, `useConfirm` | `widgets::dialog` | done for the card: a modal card centred in the window with a panel header and a close button, the float shadow, Escape and focus return. The confirm text and buttons are composed by the app; the backdrop of the React card is todo |
 | `useTheme` | `Cx::theme`, `Theme::new` | done: a theme is a value on the context; there is no cookie or `data-theme` |
 | Tabs (`@object/kit-editor` has none; the shell panels carry them) | `widgets::tabs`, `TabsState`, `TabsLook` | done |
 | Diff view (none in React) | `widgets::diff_view`, `DiffModel`, `DiffState` | done |

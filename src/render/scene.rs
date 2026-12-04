@@ -30,6 +30,15 @@ pub enum Primitive {
         width: f32,
         radii: [f32; 4],
     },
+    /// A soft drop shadow: the shape of `rect` moved by `offset`, blurred over `blur` pixels on each side of its
+    /// edge (the CSS `box-shadow` blur radius), in `color` with its own opacity. Painted under what is drawn
+    /// after it, so it is added before the card it belongs to.
+    Shadow {
+        rect: Rect,
+        color: Color,
+        offset: (f32, f32),
+        blur: f32,
+    },
     /// The four corners of `rect` outside the curve of `radii`, in `color`: what is left of a corner
     /// square when the rounded shape is taken out of it. Painted over content that squares the corner.
     CornerMask {
@@ -133,6 +142,14 @@ impl Scene {
         }
         if !rect.is_empty() && color.a > 0 && width > 0.0 {
             self.push(Primitive::RoundedBorder { rect, color, width, radii });
+        }
+    }
+
+    /// A drop shadow of `rect`: `rect` moved by `offset` and blurred over `blur` pixels. It costs nothing when it is
+    /// not used; it is drawn by the pipeline of rounded shapes.
+    pub fn shadow(&mut self, rect: Rect, color: Color, offset: (f32, f32), blur: f32) {
+        if !rect.is_empty() && color.a > 0 && blur > 0.0 {
+            self.push(Primitive::Shadow { rect, color, offset, blur });
         }
     }
 

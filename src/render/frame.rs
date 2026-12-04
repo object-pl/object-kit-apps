@@ -39,6 +39,9 @@ impl RoundedVertex {
     pub const BORDER: f32 = 1.0;
     /// What is outside the shape (the vertices cover only the corner squares).
     pub const OUTSIDE: f32 = 2.0;
+    /// A soft shadow of the shape: `extra[0]` is the blur radius, the coverage falls from 1 to 0 over that
+    /// distance on each side of the edge.
+    pub const SHADOW: f32 = 3.0;
 
     /// How much of the pixel centred at (`x`, `y`) this shape covers, 0 to 1. The same arithmetic
     /// as `fs_rounded` in `shader.wgsl`, so tests can read the frame without a GPU.
@@ -54,11 +57,18 @@ impl RoundedVertex {
         let d = dx.max(dy).min(0.0) + dx.max(0.0).hypot(dy.max(0.0)) - r;
         let fill = (0.5 - d).clamp(0.0, 1.0);
         match self.extra[1] {
+            m if m == Self::SHADOW => 1.0 - smoothstep(-self.extra[0], self.extra[0], d),
             m if m == Self::BORDER => fill * (d + self.extra[0] + 0.5).clamp(0.0, 1.0),
             m if m == Self::OUTSIDE => (0.5 + d).clamp(0.0, 1.0),
             _ => fill,
         }
     }
+}
+
+/// `smoothstep` of WGSL and GLSL.
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 #[repr(C)]
@@ -156,6 +166,14 @@ impl Frame {
                     r,
                     rounded_base(r, *color, radii_px(radii, r, scale), t, RoundedVertex::BORDER),
                 );
+            }
+            Primitive::Shadow { rect, color, offset, blur } => {
+                // Not snapped: a soft edge has no pixel to keep crisp. The vertices cover the shape and its blur.
+                let shape =
+                    Rect::new((rect.x + offset.0) * scale, (rect.y + offset.1) * scale, rect.w * scale, rect.h * scale);
+                let b = blur * scale;
+                let area = shape.inflate(b.ceil());
+                self.push_rounded(clip, area, rounded_base(shape, *color, [0.0; 4], b, RoundedVertex::SHADOW));
             }
             Primitive::CornerMask { rect, color, radii } => {
                 let r = snap(rect, scale);
@@ -495,5 +513,37 @@ mod tests {
         s.text(&text, (0.0, 0.0), Color::hex(0xffffff));
         let mut tiny = GlyphAtlas::new(40);
         assert!(Frame::build(&s, &mut tiny, 1.0, (800, 600)).is_err());
+    }
+
+    #[test]
+    fn a_shadow_is_soft_offset_and_drawn_by_the_rounded_pipeline() {
+        let mut s = Scene::new();
+        // A 40 by 30 card at (20, 20), 1 px down, 3 px blur, black at 50%.
+        s.shadow(Rect::new(20.0, 20.0, 40.0, 30.0), Color::rgba(0, 0, 0, 128), (0.0, 1.0), 3.0);
+        let f = build(&s);
+        assert!(f.quads.is_empty());
+        assert_eq!(f.batches.len(), 1);
+        assert_eq!(f.batches[0].kind, BatchKind::Rounded);
+        let half = 128.0 / 255.0;
+        assert!((alpha_at(&f, 40, 35) - half).abs() < 0.01, "deep inside the shape: the full colour");
+        let below = alpha_at(&f, 40, 51);
+        assert!(below > 0.0 && below < half, "just under the bottom edge, which moved down by 1 px: {below}");
+        let above = alpha_at(&f, 40, 18);
+        assert!(above < below, "the offset puts more shadow below than above: {above} against {below}");
+        assert_eq!(alpha_at(&f, 40, 56), 0.0, "past the blur");
+        assert_eq!(alpha_at(&f, 10, 35), 0.0, "past the blur at the side");
+        // The vertices stop at the blur: nothing is drawn further out.
+        let xs = f.rounded.iter().map(|v| v.position[0]);
+        assert!(xs.clone().fold(f32::MAX, f32::min) >= 20.0 - 3.0 - 1.0);
+        assert!(xs.fold(f32::MIN, f32::max) <= 60.0 + 3.0 + 1.0);
+    }
+
+    #[test]
+    fn an_unused_or_empty_shadow_adds_nothing() {
+        let mut s = Scene::new();
+        s.shadow(Rect::new(0.0, 0.0, 40.0, 30.0), Color::rgba(0, 0, 0, 0), (0.0, 1.0), 3.0);
+        s.shadow(Rect::new(0.0, 0.0, 40.0, 30.0), Color::hex(0), (0.0, 1.0), 0.0);
+        s.shadow(Rect::new(0.0, 0.0, 0.0, 30.0), Color::hex(0), (0.0, 1.0), 3.0);
+        assert!(s.is_empty());
     }
 }

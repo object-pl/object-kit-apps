@@ -127,6 +127,7 @@ impl Ui {
         self.apply_focus_request();
         let mut previous_rects: Option<HashMap<Id, Rect>> = None;
         for pass in 0..3 {
+            self.cx.begin_dialog_pass();
             let built = build(&mut self.cx);
             let root = self.with_insets(built);
             self.laid = layout::layout(root, self.viewport, &mut self.cx);
@@ -141,6 +142,12 @@ impl Ui {
             }
             if pass == 2 || (self.cx.change_count() == before && !rects_changed) {
                 break;
+            }
+        }
+        // A dialog that closed gives the focus back to the element that had it when it opened.
+        for opener in self.cx.take_closed_dialogs() {
+            if self.laid.find(opener).is_some() {
+                self.focus = Some(opener);
             }
         }
         self.apply_focus_request();

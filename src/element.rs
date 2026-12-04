@@ -58,6 +58,8 @@ pub type CanvasFn = Box<dyn FnMut(Rect, &mut Scene, &mut Cx)>;
 /// Where an overlay sits relative to its anchor rectangle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
+    /// In the middle of the window, whatever the anchor is (a dialog).
+    Center,
     Below,
     Above,
     Right,
@@ -102,6 +104,8 @@ pub struct Look {
     /// A radius for each corner (top left, top right, bottom right, bottom left) and the colour outside the
     /// curve: the background, the frame and the corner mask follow the radii. See [`Element::rounded`].
     pub rounded: Option<([f32; 4], Color)>,
+    /// A drop shadow under the element, painted before its fill. See [`Element::shadow`].
+    pub shadow: Option<crate::tokens::Shadow>,
 }
 
 #[derive(Clone, Default)]
@@ -409,6 +413,13 @@ impl Element {
     /// `outside` is the colour of what lies behind the corner.
     pub fn rounded(mut self, radii: [f32; 4], outside: Color) -> Self {
         self.look.rounded = radii.iter().any(|r| *r > 0.0).then_some((radii, outside));
+        self
+    }
+
+    /// A drop shadow under the element (offset, blur, colour). The design system allows one, `tokens::FLOAT`, for what
+    /// floats over a view: a dialog or a menu. Cards in the layout have none.
+    pub fn shadow(mut self, shadow: crate::tokens::Shadow) -> Self {
+        self.look.shadow = Some(shadow);
         self
     }
 

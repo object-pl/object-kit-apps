@@ -2,6 +2,7 @@
 //! none keeps state of its own. Every one of them sets an accessibility node.
 
 mod button;
+mod dialog;
 mod diff;
 mod dock;
 mod editor_slot;
@@ -18,6 +19,7 @@ mod toggle;
 mod tree;
 
 pub use button::{ButtonKind, button};
+pub use dialog::dialog;
 pub use diff::{
     DiffHandles, DiffMode, DiffModel, DiffState, HunkAction, HunkInfo, HunkKind, Row, RowKind, Spans, diff_view,
 };
