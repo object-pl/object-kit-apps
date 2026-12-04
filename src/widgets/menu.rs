@@ -20,9 +20,25 @@ pub struct MenuItem {
     pub submenu: Vec<MenuItem>,
     /// A check mark before the label when `Some(true)`; `Some` makes the item a check box (a panel that is shown).
     pub checked: Option<bool>,
+    /// A line between groups of items, not an item: arrow keys step over it, the pointer does nothing on it and
+    /// it has no accessibility node. See [`MenuItem::separator`].
+    pub separator: bool,
 }
 
 impl MenuItem {
+    /// A separator: a 1 px line in the line colour with 4 px above and below.
+    pub fn separator() -> MenuItem {
+        MenuItem {
+            label: String::new(),
+            keys: None,
+            enabled: false,
+            on_select: Rc::new(|_| {}),
+            submenu: Vec::new(),
+            checked: None,
+            separator: true,
+        }
+    }
+
     pub fn new(label: &str, keys: Option<&str>, on_select: impl Fn(&mut Cx) + 'static) -> MenuItem {
         MenuItem {
             label: label.into(),
@@ -31,6 +47,7 @@ impl MenuItem {
             on_select: Rc::new(on_select),
             submenu: Vec::new(),
             checked: None,
+            separator: false,
         }
     }
 
@@ -49,11 +66,29 @@ impl MenuItem {
             on_select: Rc::new(|_| {}),
             submenu: items,
             checked: None,
+            separator: false,
         }
     }
 
     fn is_submenu(&self) -> bool {
         !self.submenu.is_empty()
+    }
+}
+
+/// The item `delta` places from `from` that is not a separator; `from` when there is none that way.
+fn step_over(separators: &[bool], from: usize, delta: isize) -> usize {
+    let mut i = from as isize;
+    loop {
+        let next = i + delta.signum();
+        if next < 0 || next as usize >= separators.len() {
+            return from;
+        }
+        i = next;
+        if !separators[i as usize] {
+            // Further than one place (a page key): keep going the same way.
+            let rest = delta - delta.signum();
+            return if rest == 0 { i as usize } else { step_over(separators, i as usize, rest) };
+        }
     }
 }
 
@@ -185,12 +220,17 @@ pub fn menu_with(
     let alpha = fade(now, opened_at, cx.settings.reduced_motion);
     let row_h = cx.theme.row_height();
     let t = cx.theme.clone();
-    let count = items.len();
     let items = Rc::new(items);
 
     let any_checked = items.iter().any(|i| i.checked.is_some());
+    let separators: Rc<Vec<bool>> = Rc::new(items.iter().map(|i| i.separator).collect());
+    let actionable = items.iter().filter(|i| !i.separator).count();
     let mut column = div().col().min_w(220.0).py(4.0);
     for (i, item) in items.iter().enumerate() {
+        if item.separator {
+            column = column.child(div().py(4.0).child(div().w_full().h(1.0).bg(t.line.faded(alpha))));
+            continue;
+        }
         let highlighted = if open.is_some() { open == Some(i) } else { i == active };
         let fg = if item.enabled { t.text } else { t.text_muted }.faded(alpha);
         let row_id = id.with(i);
@@ -236,7 +276,8 @@ pub fn menu_with(
             row = row.child(text(k, t.small_mono(), t.text_muted.faded(alpha)));
         }
         let role = if item.checked.is_some() { Role::MenuItemCheckBox } else { Role::MenuItem };
-        let mut access = Access::new(role).label(&item.label).position(i + 1, count);
+        let place = items[..i].iter().filter(|x| !x.separator).count() + 1;
+        let mut access = Access::new(role).label(&item.label).position(place, actionable);
         if let Some(on) = item.checked {
             access = access.toggled(on);
         }
@@ -276,13 +317,14 @@ pub fn menu_with(
     // Up, Down, Home, End and the page keys move in the submenu when the keyboard is in it.
     let step = |delta: isize| {
         let st = *state;
+        let separators = separators.clone();
         let sub_len = open.and_then(|i| items.get(i)).map_or(0, |i| i.submenu.len());
         move |cx: &mut Cx| {
             cx.update(&st, |s, _| {
                 if s.inside && sub_len > 0 {
                     s.sub_active = (s.sub_active as isize + delta).clamp(0, sub_len as isize - 1) as usize;
                 } else {
-                    s.active = (s.active as isize + delta).clamp(0, count as isize - 1) as usize;
+                    s.active = step_over(&separators, s.active, delta);
                     s.open = None;
                     s.pending = None;
                 }
@@ -291,13 +333,18 @@ pub fn menu_with(
     };
     let jump = |last: bool| {
         let st = *state;
+        let separators = separators.clone();
         let sub_len = open.and_then(|i| items.get(i)).map_or(0, |i| i.submenu.len());
         move |cx: &mut Cx| {
             cx.update(&st, |s, _| {
                 if s.inside && sub_len > 0 {
                     s.sub_active = if last { sub_len - 1 } else { 0 };
                 } else {
-                    s.active = if last { count.saturating_sub(1) } else { 0 };
+                    s.active = if last {
+                        separators.iter().rposition(|s| !*s).unwrap_or(0)
+                    } else {
+                        separators.iter().position(|s| !*s).unwrap_or(0)
+                    };
                     s.open = None;
                     s.pending = None;
                 }
@@ -361,8 +408,8 @@ pub fn menu_with(
             }
             false
         });
-    let mut access = Access::new(Role::Menu).label(label).size_of_set(count);
-    if count > 0 {
+    let mut access = Access::new(Role::Menu).label(label).size_of_set(actionable);
+    if actionable > 0 {
         access = access.active_descendant(match open {
             Some(o) if inside => id.with(format!("{o}.{sub_active}")),
             _ => id.with(active),
@@ -408,6 +455,7 @@ fn submenu(
     let t = &cx.theme;
     let row_h = t.row_height();
     let count = item.submenu.len();
+    let any_checked = item.submenu.iter().any(|s| s.checked.is_some());
     let mut column = div().col().min_w(220.0).py(4.0);
     for (j, sub) in item.submenu.iter().enumerate() {
         let fg = if sub.enabled { t.text } else { t.text_muted }.faded(alpha);
@@ -423,7 +471,7 @@ fn submenu(
             .px(8.0)
             .bg(if active == Some(j) { t.selection.faded(alpha) } else { Color::TRANSPARENT })
             .hover_bg(t.hover)
-            .child(text(&sub.label, t.ui_text(), fg))
+            .child(label_cell(t, sub, fg, alpha, any_checked))
             .on_hover_enter(move |cx| cx.update(&enter, |s, _| (s.sub_active, s.pending) = (j, None)))
             .on_click(move |cx, _| {
                 if enabled {
@@ -434,7 +482,11 @@ fn submenu(
         if let Some(k) = &sub.keys {
             row = row.child(text(k, t.small_mono(), t.text_muted.faded(alpha)));
         }
-        let mut access = Access::new(Role::MenuItem).label(&sub.label).position(j + 1, count);
+        let role = if sub.checked.is_some() { Role::MenuItemCheckBox } else { Role::MenuItem };
+        let mut access = Access::new(role).label(&sub.label).position(j + 1, count);
+        if let Some(on) = sub.checked {
+            access = access.toggled(on);
+        }
         if let Some(k) = &sub.keys {
             access = access.shortcut(k);
         }
@@ -454,6 +506,7 @@ fn submenu(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use accesskit::Toggled;
 
     #[test]
     fn fade_runs_over_the_fade_time_and_is_instant_when_motion_is_reduced() {
@@ -469,5 +522,113 @@ mod tests {
         let parent = MenuItem::submenu("Search", vec![leaf.clone()]);
         assert!(parent.is_submenu() && !leaf.is_submenu());
         assert!(parent.keys.is_none());
+    }
+
+    #[test]
+    fn a_separator_is_a_line_that_keys_step_over_and_no_item_for_a_screen_reader() {
+        use crate::input::Keystroke;
+        use crate::render::Primitive;
+        use crate::widgets::default_keymap;
+        use crate::{Cx, Theme, Ui};
+
+        let mut ui = Ui::new(Cx::new(Theme::object_dark()), default_keymap(), "Test");
+        ui.set_viewport(800.0, 600.0, 1.0);
+        let state = ui.cx.new_entity(MenuState::default());
+        let id = Id::new("m");
+        let build = move |cx: &mut Cx| {
+            let items = vec![
+                MenuItem::new("First", None, |_| {}),
+                MenuItem::separator(),
+                MenuItem::new("Second", None, |_| {}),
+                MenuItem::new("Third", None, |_| {}),
+            ];
+            let dismiss: Rc<dyn Fn(&mut Cx)> = Rc::new(|_| {});
+            div().id(Id::new("app")).child(menu(
+                cx,
+                id,
+                "View",
+                &state,
+                Rect::new(10.0, 10.0, 50.0, 20.0),
+                Side::Below,
+                items,
+                dismiss,
+            ))
+        };
+        ui.frame(1.0, &mut |cx| build(cx));
+        ui.set_focus(Some(id));
+        ui.frame(1.0, &mut |cx| build(cx));
+        let tree = ui.accessibility();
+        let positions: Vec<_> =
+            ["First", "Second", "Third"].iter().map(|l| tree.expect(Role::MenuItem, l).position_in_set()).collect();
+        assert_eq!(positions, [Some(1), Some(2), Some(3)], "the separator is not counted");
+        assert_eq!(tree.expect(Role::Menu, "View").size_of_set(), Some(3));
+        // 4 px, a 1 px line, 4 px: nine pixels between the rows of First and Second.
+        let (first, second) = (ui.rect_of(id.with(0)).unwrap(), ui.rect_of(id.with(2)).unwrap());
+        assert_eq!(second.y - first.bottom(), 9.0);
+        let line = Theme::object_dark().line;
+        let drawn = ui.scene().primitives().any(|p| {
+            matches!(p, Primitive::Quad { rect, color } if rect.h == 1.0 && rect.w >= 200.0 && rect.y == first.bottom() + 4.0 && *color == line)
+        });
+        assert!(drawn, "a 1 px line in the line colour, 4 px under the first row");
+        // Down from First goes to Second, and Up from Second back to First.
+        let key = |ui: &mut Ui, k: &str| {
+            ui.key_down(&Keystroke::parse(k).unwrap(), None);
+            ui.frame(1.0, &mut |cx| build(cx));
+        };
+        key(&mut ui, "down");
+        assert_eq!(ui.cx.read(&state, |s| s.active), 2);
+        key(&mut ui, "up");
+        assert_eq!(ui.cx.read(&state, |s| s.active), 0);
+        key(&mut ui, "end");
+        assert_eq!(ui.cx.read(&state, |s| s.active), 3);
+        key(&mut ui, "home");
+        assert_eq!(ui.cx.read(&state, |s| s.active), 0);
+    }
+
+    #[test]
+    fn stepping_skips_separators_and_stays_at_the_ends() {
+        let sep = [false, true, false, true, true, false];
+        assert_eq!(step_over(&sep, 0, 1), 2);
+        assert_eq!(step_over(&sep, 2, 1), 5);
+        assert_eq!(step_over(&sep, 5, 1), 5);
+        assert_eq!(step_over(&sep, 5, -1), 2);
+        assert_eq!(step_over(&sep, 0, -1), 0);
+        assert_eq!(step_over(&sep, 0, 2), 5, "a page key counts items, not separators");
+    }
+
+    #[test]
+    fn submenu_rows_can_be_check_boxes() {
+        use crate::widgets::default_keymap;
+        use crate::{Cx, Theme, Ui};
+
+        let mut ui = Ui::new(Cx::new(Theme::object_dark()), default_keymap(), "Test");
+        ui.set_viewport(800.0, 600.0, 1.0);
+        let state = ui.cx.new_entity(MenuState { open: Some(0), ..MenuState::default() });
+        let build = move |cx: &mut Cx| {
+            let panels = MenuItem::submenu(
+                "Panels",
+                vec![
+                    MenuItem::new("Explorer", None, |_| {}).checked(true),
+                    MenuItem::new("Terminal", None, |_| {}).checked(false),
+                ],
+            );
+            let dismiss: Rc<dyn Fn(&mut Cx)> = Rc::new(|_| {});
+            div().id(Id::new("app")).child(menu(
+                cx,
+                Id::new("m"),
+                "View",
+                &state,
+                Rect::new(10.0, 10.0, 50.0, 20.0),
+                Side::Below,
+                vec![panels],
+                dismiss,
+            ))
+        };
+        for _ in 0..3 {
+            ui.frame(1.0, &mut |cx| build(cx));
+        }
+        let tree = ui.accessibility();
+        assert_eq!(tree.expect(Role::MenuItemCheckBox, "Explorer").toggled(), Some(Toggled::True));
+        assert_eq!(tree.expect(Role::MenuItemCheckBox, "Terminal").toggled(), Some(Toggled::False));
     }
 }
