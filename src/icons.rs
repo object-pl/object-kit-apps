@@ -10,6 +10,37 @@ use crate::render::{Color, Family, TextStyle};
 
 use crate::context::Cx;
 use crate::element::{Element, canvas};
+use crate::theme::Theme;
+
+/// The colour of an icon, as a role of the theme. The kit has no green or red role, so a state
+/// that must be told apart is also told by the icon's shape and by a word next to it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IconTone {
+    /// The text colour (`Theme::text`).
+    #[default]
+    Text,
+    /// Secondary text (`Theme::text_muted`).
+    Muted,
+    /// The product's step, the colour of a selected tool (`Theme::cue`).
+    Cue,
+    /// Warnings and problems (`Theme::note`).
+    Note,
+    /// A disabled control (`Theme::disabled`).
+    Disabled,
+}
+
+impl IconTone {
+    /// The colour of the role in `theme`.
+    pub fn color(self, theme: &Theme) -> Color {
+        match self {
+            IconTone::Text => theme.text,
+            IconTone::Muted => theme.text_muted,
+            IconTone::Cue => theme.cue,
+            IconTone::Note => theme.note,
+            IconTone::Disabled => theme.disabled,
+        }
+    }
+}
 
 /// The font file, registered with the text system when the application starts.
 pub const PHOSPHOR_THIN: &[u8] = include_bytes!("../assets/fonts/Phosphor-Thin.ttf");
@@ -57,6 +88,10 @@ pub enum Icon {
     Paused,
     /// A kind of work a device refuses.
     Refused,
+    /// A device that answers but has nothing to do.
+    Idle,
+    /// A device a connection is being made to.
+    Connecting,
 }
 
 impl Icon {
@@ -119,11 +154,15 @@ impl Icon {
             Icon::Paused => '\u{e3a0}',
             // ph-prohibit
             Icon::Refused => '\u{e3de}',
+            // ph-moon
+            Icon::Idle => '\u{e330}',
+            // ph-spinner
+            Icon::Connecting => '\u{e66a}',
         }
     }
 
     /// Every icon, for tests.
-    pub const ALL: [Icon; 28] = [
+    pub const ALL: [Icon; 30] = [
         Icon::Files,
         Icon::Search,
         Icon::Terminal,
@@ -152,6 +191,8 @@ impl Icon {
         Icon::Offline,
         Icon::Paused,
         Icon::Refused,
+        Icon::Idle,
+        Icon::Connecting,
     ];
 }
 
@@ -198,6 +239,24 @@ mod tests {
                 assert!((shaped.width - size).abs() < 0.5, "{kind:?} at {size} is {} wide", shaped.width);
             }
         }
+    }
+
+    #[test]
+    fn every_icon_has_its_own_glyph() {
+        let mut seen = std::collections::HashSet::new();
+        for kind in Icon::ALL {
+            assert!(seen.insert(kind.glyph()), "{kind:?} shares a glyph");
+        }
+    }
+
+    #[test]
+    fn a_tone_is_a_role_of_the_theme() {
+        let t = Theme::new(crate::Product::Object, crate::Mode::Light);
+        assert_eq!(IconTone::default().color(&t), t.text);
+        assert_eq!(IconTone::Muted.color(&t), t.text_muted);
+        assert_eq!(IconTone::Cue.color(&t), t.cue);
+        assert_eq!(IconTone::Note.color(&t), t.note);
+        assert_eq!(IconTone::Disabled.color(&t), t.disabled);
     }
 
     #[test]
