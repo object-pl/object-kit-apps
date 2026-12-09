@@ -775,7 +775,7 @@ dependencies = [
 
 [[package]]
 name = "object-kit-apps"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "accesskit",
  "bytemuck",

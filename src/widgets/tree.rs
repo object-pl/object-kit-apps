@@ -7,7 +7,7 @@ use accesskit::Role;
 use super::scroll::{HasScroll, Scroll, rows};
 use crate::a11y::Access;
 use crate::context::{Cx, Entity};
-use crate::element::{Element, Id, canvas, div, text};
+use crate::element::{Element, Id, div, text};
 use crate::icons::{Icon, IconTone, SIZE_SMALL, icon_sized};
 use crate::input::{Button, PointerPhase};
 
@@ -172,13 +172,11 @@ pub fn tree(
         let menu = callbacks.on_menu.clone();
         let menu_id = r.id.clone();
         let row_id = id.with(&r.id);
-        let (folder_row, expanded_row, muted) = (r.folder, r.expanded, t.text_muted);
-        let chevron = canvas(move |rect, scene, _| {
-            if folder_row {
-                draw_chevron(scene, rect, expanded_row, muted);
-            }
-        })
-        .size(12.0, 12.0);
+        // The caret of a folder is a Phosphor glyph like every other icon: it goes through the text pipeline and
+        // is drawn at the device's pixel density, so it stays sharp at 125 % and 150 % scaling.
+        let chevron = r
+            .folder
+            .then(|| icon_sized(if r.expanded { Icon::CaretDown } else { Icon::CaretRight }, t.text_muted, 12.0));
         let mut access = Access::new(Role::TreeItem)
             .label(&r.label)
             .level(r.depth + 1)
@@ -198,7 +196,7 @@ pub fn tree(
             .gap(4.0)
             .bg(if is_selected { t.selection } else { Color::TRANSPARENT })
             .hover_bg(t.hover)
-            .child(div().w(12.0).h(12.0).no_shrink().child(chevron))
+            .child(div().w(12.0).h(12.0).no_shrink().children(chevron))
             .children(r.icon.map(|i| icon_sized(i, r.icon_tone.color(t), SIZE_SMALL)))
             .child(text(&r.label, t.ui_text(), t.text).grow(1.0))
             .on_click(move |cx, _| {
@@ -307,20 +305,6 @@ pub fn tree(
             }
         })
         .access(access)
-}
-
-/// A triangle pointing right (closed) or down (open), built from 1 px strips: the fonts in use
-/// have no triangle glyph and the design system draws none.
-fn draw_chevron(scene: &mut crate::render::Scene, rect: Rect, open: bool, color: Color) {
-    let (cx, cy) = (rect.x + 3.0, rect.y + 3.0);
-    for i in 0..4 {
-        let k = i as f32;
-        if open {
-            scene.quad(Rect::new(cx + k, cy + k + 1.0, 7.0 - 2.0 * k, 1.0), color);
-        } else {
-            scene.quad(Rect::new(cx + k + 1.0, cy + k, 1.0, 7.0 - 2.0 * k), color);
-        }
-    }
 }
 
 #[cfg(test)]
