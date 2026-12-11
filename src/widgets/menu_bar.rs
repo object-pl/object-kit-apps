@@ -139,7 +139,9 @@ pub fn menu_bar(cx: &mut Cx, id: Id, label: &str, state: MenuBar, menus: Vec<Bar
                     state.set_open(cx, id, Some(i));
                 }
             });
-        title = title.access(Access::new(Role::MenuItem).label(&m.title).has_popup().expanded(open == Some(i)));
+        title = title.access(
+            Access::new(Role::MenuItem).label(&m.title).position(i + 1, count).has_popup().expanded(open == Some(i)),
+        );
         row = row.child(title);
     }
     if let Some(i) = open {
@@ -224,7 +226,10 @@ mod tests {
                 let menus = vec![
                     BarMenu::new("File", vec![item("New"), item("Open")]),
                     BarMenu::new("Edit", vec![item("Undo"), item("Redo")]),
-                    BarMenu::new("View", vec![item("Explorer")]),
+                    BarMenu::new(
+                        "View",
+                        vec![item("Explorer"), MenuItem::submenu("Panels", vec![item("Problems"), item("Output")])],
+                    ),
                 ];
                 let behind = behind.clone();
                 let view =
@@ -268,6 +273,11 @@ mod tests {
             self.frames(1.0);
         }
 
+        /// Nothing in the accessibility tree a screen reader would trip over.
+        fn audit(&mut self) {
+            assert_eq!(self.ui.accessibility().audit(), Vec::<String>::new());
+        }
+
         /// The bar with File open by a click, as the user left it.
         fn with_file_open() -> Fixture {
             let mut f = Fixture::new();
@@ -287,6 +297,26 @@ mod tests {
         let at = f.title(0);
         f.click(at);
         assert_eq!(f.open(), None);
+    }
+
+    #[test]
+    fn the_accessibility_tree_passes_the_audit_closed_open_and_with_a_submenu() {
+        let mut f = Fixture::new();
+        f.audit();
+        let tree = f.ui.accessibility();
+        let file = tree.expect(Role::MenuItem, "File");
+        assert_eq!(file.position_in_set(), Some(1));
+        assert_eq!(tree.expect(Role::MenuItem, "View").position_in_set(), Some(3));
+        let at = f.title(2);
+        f.click(at);
+        assert_eq!(f.open(), Some(2));
+        f.audit();
+        f.key("down");
+        f.key("right");
+        let tree = f.ui.accessibility();
+        assert_eq!(tree.expect(Role::MenuItem, "Panels").is_expanded(), Some(true));
+        tree.expect(Role::MenuItem, "Output");
+        f.audit();
     }
 
     #[test]
