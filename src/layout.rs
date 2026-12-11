@@ -33,6 +33,8 @@ pub(crate) struct Node {
     pub behavior: Behavior,
     pub access: Option<Access>,
     pub overlay: Option<Overlay>,
+    /// See [`Element::keep_open_on`]; empty for most nodes.
+    pub keep_open_on: Vec<Id>,
     /// What a text node shapes; taken when the node is shaped at its final width.
     pub text_source: Option<(Arc<str>, TextStyle, bool)>,
 }
@@ -159,7 +161,7 @@ fn flatten(
     laid: &mut Laid,
     queue: &mut VecDeque<Job>,
 ) -> usize {
-    let Element { id, style, kind, children, look, behavior, access, overlay } = element;
+    let Element { id, style, kind, children, look, behavior, access, overlay, keep_open_on } = element;
     let index = laid.nodes.len();
     let (node_kind, context, text_source) = match kind {
         Kind::Div => (NodeKind::Div, None, None),
@@ -184,6 +186,7 @@ fn flatten(
         behavior,
         access,
         overlay,
+        keep_open_on,
         text_source,
     });
     if let Some(p) = parent {

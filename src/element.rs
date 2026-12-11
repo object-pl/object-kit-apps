@@ -160,6 +160,10 @@ pub struct Element {
     pub(crate) behavior: Behavior,
     pub(crate) access: Option<Access>,
     pub(crate) overlay: Option<Overlay>,
+    /// For a popup: elements outside it that a press reaches without dismissing it (the titles of
+    /// a menu bar). Kept here and not in the public [`Overlay`], so that code that builds an
+    /// `Overlay` by its fields still compiles. See [`Element::keep_open_on`].
+    pub(crate) keep_open_on: Vec<Id>,
 }
 
 /// An empty box. Lay it out with the builder methods.
@@ -191,6 +195,7 @@ impl Element {
             behavior: Behavior::default(),
             access: None,
             overlay: None,
+            keep_open_on: Vec::new(),
         }
     }
 
@@ -589,6 +594,16 @@ impl Element {
     /// press, so the editor under it keeps its keys and its soft keyboard.
     pub fn floating(mut self, anchor: Rect, side: Side) -> Self {
         self.overlay = Some(Overlay { anchor, side, on_dismiss: None, passive: true });
+        self
+    }
+
+    /// For a popup ([`Element::overlay`], before or after this call): a press on one of these
+    /// elements, or inside one, is not a press outside. It goes to the element as any press does
+    /// and the popup stays until the element closes it. The titles of a menu bar use it, so that a
+    /// tap on another title switches menus in one gesture. Does nothing on an element that is not
+    /// a popup.
+    pub fn keep_open_on(mut self, ids: Vec<Id>) -> Self {
+        self.keep_open_on = ids;
         self
     }
 }

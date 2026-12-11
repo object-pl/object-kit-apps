@@ -472,7 +472,13 @@ impl Ui {
         // A press outside the topmost popup dismisses it and does nothing else. Floating cards
         // (completion, hover) are not popups in this sense.
         if let Some(top) = self.top_modal() {
-            let inside = hit.is_some_and(|h| self.laid.path(h).contains(&top));
+            let keep = &self.laid.nodes[top].keep_open_on;
+            let inside = hit.is_some_and(|h| {
+                self.laid
+                    .path(h)
+                    .into_iter()
+                    .any(|i| i == top || self.laid.nodes[i].id.is_some_and(|id| keep.contains(&id)))
+            });
             if !inside {
                 self.dismiss_top_overlay();
                 return;
