@@ -3,7 +3,7 @@
 [package]
 name = "object-kit-apps"
 description = "Object UI kit for native and browser apps: elements, layout, widgets, docking, accessibility tree, a wgpu renderer and the Object design tokens"
-version = "0.3.4"
+version = "0.3.5"
 edition = "2024"
 license = "MIT"
 rust-version = "1.91"
