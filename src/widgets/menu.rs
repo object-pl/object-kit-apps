@@ -189,7 +189,8 @@ pub fn menu(
 
 /// A menu with submenus. A chosen item closes the menu first and then runs, so a command that moves the focus keeps it. An item with a submenu shows a caret at the right. Right or Enter
 /// opens it and puts the keyboard in it, Left or Escape closes it; the pointer opens it after
-/// [`SUBMENU_DELAY`] on the item, a click or a tap at once. The submenu is a second card to the
+/// [`SUBMENU_DELAY`] on the item, a click or a tap at once. A finger slid onto an item counts as
+/// the pointer: the menu is [`Element::touch_drag`]. The submenu is a second card to the
 /// right of the item (to the left when it does not fit). The accessibility node of the item is
 /// a menu item with a popup and an expanded state, and the submenu is a menu inside it.
 #[allow(clippy::too_many_arguments, reason = "a menu needs its anchor, its items and what to do on dismissal")]
@@ -206,8 +207,10 @@ pub fn menu_with(
 ) -> Element {
     let now = cx.now();
     // The pointer has stayed on an item long enough: its submenu opens, or the open one closes.
+    // The test is against the very time the frame was asked for: `now - since` can come out a
+    // hair under the delay in floating point (1.7 - 1.5), and the frame would do nothing.
     if let Some((at, since)) = cx.read(state, |s| s.pending) {
-        if now - since >= SUBMENU_DELAY {
+        if now >= since + SUBMENU_DELAY {
             let opens = items.get(at).is_some_and(|i| i.is_submenu() && i.enabled);
             cx.update(state, |s, _| {
                 s.pending = None;
@@ -364,6 +367,10 @@ pub fn menu_with(
     let column = column
         .id(id)
         .focusable()
+        // A finger (or a pen, which Android and winit report as a touch) slid over the menu moves
+        // the pointer instead of scrolling, so it opens submenus as the mouse does. A menu does not
+        // scroll, and a tap is still a click.
+        .touch_drag()
         .key_context("Menu")
         .on_action("list::prev", step(-1))
         .on_action("list::next", step(1))
@@ -505,6 +512,7 @@ fn submenu(
     }
     column
         .id(id.with(format!("{parent}.menu")))
+        .touch_drag()
         .bg(t.paper.faded(alpha))
         .border(t.line_strong.faded(alpha))
         .shadow(float_shadow(alpha))
@@ -639,6 +647,145 @@ mod tests {
         let tree = ui.accessibility();
         assert_eq!(tree.expect(Role::MenuItemCheckBox, "Explorer").toggled(), Some(Toggled::True));
         assert_eq!(tree.expect(Role::MenuItemCheckBox, "Terminal").toggled(), Some(Toggled::False));
+    }
+}
+
+#[cfg(test)]
+mod pointer_tests {
+    use super::*;
+    use crate::input::{Modifiers, Touch, TouchPhase};
+    use crate::widgets::default_keymap;
+    use crate::{Cx, Theme, Ui};
+
+    const ID: &str = "m";
+
+    /// A menu whose items 0 and 2 have submenus, with the submenu of item 0 open, at UI time 1.0.
+    fn open_menu() -> (Ui, Entity<MenuState>, impl Fn(&mut Ui, f64)) {
+        let mut ui = Ui::new(Cx::new(Theme::object_dark()), default_keymap(), "Test");
+        ui.set_viewport(800.0, 600.0, 1.0);
+        let state = ui.cx.new_entity(MenuState { open: Some(0), ..MenuState::opened(0.0) });
+        let build = move |ui: &mut Ui, now: f64| {
+            ui.frame(now, &mut |cx| {
+                let items = vec![
+                    MenuItem::submenu("Open recent", vec![MenuItem::new("a.rs", None, |_| {})]),
+                    MenuItem::new("Save", None, |_| {}),
+                    MenuItem::submenu("Panels", vec![MenuItem::new("Explorer", None, |_| {})]),
+                ];
+                let dismiss: Rc<dyn Fn(&mut Cx)> = Rc::new(|_| {});
+                let anchor = Rect::new(10.0, 10.0, 50.0, 20.0);
+                div().id(Id::new("app")).child(menu(
+                    cx,
+                    Id::new(ID),
+                    "File",
+                    &state,
+                    anchor,
+                    Side::Below,
+                    items,
+                    dismiss,
+                ))
+            })
+        };
+        for _ in 0..3 {
+            build(&mut ui, 1.0);
+        }
+        assert_eq!(ui.cx.read(&state, |s| s.open), Some(0));
+        (ui, state, build)
+    }
+
+    fn centre(ui: &Ui, item: usize) -> (f32, f32) {
+        let r = ui.rect_of(Id::new(ID).with(item)).expect("the row is laid out");
+        (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    }
+
+    fn touch(ui: &mut Ui, phase: TouchPhase, (x, y): (f32, f32)) {
+        ui.touch(Touch { id: 7, phase, x, y });
+    }
+
+    #[test]
+    fn the_pointer_on_another_item_opens_its_submenu_after_the_delay_with_no_other_event() {
+        let (mut ui, state, build) = open_menu();
+        let (x, y) = centre(&ui, 2);
+        ui.set_time(1.5);
+        ui.pointer_move(x, y, Modifiers::NONE, false);
+        build(&mut ui, 1.5);
+        assert_eq!(ui.cx.read(&state, |s| s.open), Some(0), "not before the delay");
+        // The host sleeps until the frame the menu asked for; nothing else wakes it.
+        let due = ui.next_frame_at().expect("the menu asks for a frame when the delay is over");
+        assert!(due <= 1.5 + SUBMENU_DELAY, "due at {due}");
+        assert!(!ui.needs_frame());
+        build(&mut ui, due);
+        assert_eq!(ui.cx.read(&state, |s| s.open), Some(2));
+    }
+
+    #[test]
+    fn a_tap_on_another_item_opens_its_submenu_at_once() {
+        let (mut ui, state, build) = open_menu();
+        let at = centre(&ui, 2);
+        ui.set_time(1.5);
+        touch(&mut ui, TouchPhase::Start, at);
+        touch(&mut ui, TouchPhase::End, at);
+        build(&mut ui, 1.5);
+        assert_eq!(ui.cx.read(&state, |s| s.open), Some(2));
+    }
+
+    #[test]
+    fn a_finger_slid_onto_another_item_opens_its_submenu_after_the_delay() {
+        let (mut ui, state, build) = open_menu();
+        ui.set_time(1.5);
+        let start = centre(&ui, 0);
+        touch(&mut ui, TouchPhase::Start, start);
+        build(&mut ui, 1.5);
+        let (x, y) = centre(&ui, 2);
+        touch(&mut ui, TouchPhase::Move, (x, y - 3.0));
+        touch(&mut ui, TouchPhase::Move, (x, y));
+        build(&mut ui, 1.5);
+        let due = ui.next_frame_at().expect("the menu asks for a frame when the delay is over");
+        build(&mut ui, due);
+        assert_eq!(ui.cx.read(&state, |s| s.open), Some(2), "while the finger is still down");
+        touch(&mut ui, TouchPhase::End, (x, y));
+        build(&mut ui, due + 0.1);
+        assert_eq!(ui.cx.read(&state, |s| s.open), Some(2), "lifting it there keeps the submenu");
+    }
+
+    #[test]
+    fn a_tap_on_a_command_still_runs_it_once_and_closes_the_menu() {
+        use std::cell::Cell;
+        let mut ui = Ui::new(Cx::new(Theme::object_dark()), default_keymap(), "Test");
+        ui.set_viewport(800.0, 600.0, 1.0);
+        let state = ui.cx.new_entity(MenuState::opened(0.0));
+        let (saved, closed) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let build = {
+            let (saved, closed) = (saved.clone(), closed.clone());
+            move |ui: &mut Ui| {
+                let (saved, closed) = (saved.clone(), closed.clone());
+                ui.frame(1.0, &mut move |cx| {
+                    let saved = saved.clone();
+                    let items = vec![
+                        MenuItem::submenu("Open recent", vec![MenuItem::new("a.rs", None, |_| {})]),
+                        MenuItem::new("Save", None, move |_| saved.set(saved.get() + 1)),
+                    ];
+                    let closed = closed.clone();
+                    let dismiss: Rc<dyn Fn(&mut Cx)> = Rc::new(move |_| closed.set(closed.get() + 1));
+                    let anchor = Rect::new(10.0, 10.0, 50.0, 20.0);
+                    div().id(Id::new("app")).child(menu(
+                        cx,
+                        Id::new(ID),
+                        "File",
+                        &state,
+                        anchor,
+                        Side::Below,
+                        items,
+                        dismiss,
+                    ))
+                })
+            }
+        };
+        build(&mut ui);
+        build(&mut ui);
+        let at = centre(&ui, 1);
+        touch(&mut ui, TouchPhase::Start, at);
+        touch(&mut ui, TouchPhase::End, at);
+        assert_eq!((saved.get(), closed.get()), (1, 1));
     }
 }
 
