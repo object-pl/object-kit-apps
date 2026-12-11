@@ -101,6 +101,8 @@ pub struct Cx {
     now: f64,
     focus_request: Option<Id>,
     focus_in_request: Option<Id>,
+    /// Where the focus goes when the element it was given back to is gone after the next layout.
+    focus_fallback: Option<(Id, Id)>,
     /// The ids of the elements from the root to the focused one, from the last frame.
     focus_chain: Vec<Id>,
     frame_at: Option<f64>,
@@ -129,6 +131,7 @@ impl Cx {
             now: 0.0,
             focus_request: None,
             focus_in_request: None,
+            focus_fallback: None,
             focus_chain: Vec::new(),
             frame_at: None,
             rects: HashMap::new(),
@@ -314,7 +317,20 @@ impl Cx {
     /// Asks for the element with this id to get keyboard focus after the current event.
     pub fn request_focus(&mut self, id: Id) {
         self.focus_request = Some(id);
+        self.focus_fallback = None;
         self.changes += 1;
+    }
+
+    /// Gives the focus back to `to` after a popup closes, or to `fallback` when `to` is not in the
+    /// layout of the next frame (the action that closed the popup removed it). A later
+    /// [`Cx::request_focus`] in the same event wins over both.
+    pub(crate) fn return_focus(&mut self, to: Id, fallback: Id) {
+        self.request_focus(to);
+        self.focus_fallback = Some((to, fallback));
+    }
+
+    pub(crate) fn take_focus_fallback(&mut self) -> Option<(Id, Id)> {
+        self.focus_fallback.take()
     }
 
     /// Whether keyboard focus is on the element with this id or inside it (as of the last frame).

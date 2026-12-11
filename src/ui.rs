@@ -154,6 +154,13 @@ impl Ui {
         }
         self.apply_focus_request();
         self.apply_focus_in_request();
+        // The focus given back after a popup closed falls back when its element is gone, unless it has moved since.
+        if let Some((to, fallback)) = self.cx.take_focus_fallback()
+            && self.focus == Some(to)
+            && self.laid.find(to).is_none()
+        {
+            self.focus = Some(fallback);
+        }
         if let Some(id) = self.focus
             && self.laid.find(id).is_none()
         {

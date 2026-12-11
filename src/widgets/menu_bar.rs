@@ -34,6 +34,12 @@ pub struct MenuBarState {
     /// menu only when that menu was open before the press: a finger that wobbles on the title of
     /// a closed menu has already opened it by the time it lifts, and must not close it again.
     pressed_open: Option<usize>,
+    /// The element that had the focus when the press on a title began, before the press moved
+    /// the focus to the title.
+    pressed_focus: Option<Id>,
+    /// The element that had the focus before the bar opened a menu: the focus returns to it when
+    /// the menu closes on a choice or a press outside.
+    opener: Option<Id>,
 }
 
 /// The state of a menu bar: which menu is open, and the state of that menu. Make it once with
@@ -68,10 +74,25 @@ impl MenuBar {
         cx.read(&self.bar, |s| s.open)
     }
 
-    /// Opens menu `index` (closes the bar for `None`) and gives the menu the keyboard focus.
+    /// Opens menu `index` (closes the bar for `None`) and gives the menu the keyboard focus. The
+    /// element focused when a menu opens with every menu closed gets the focus back when the menu
+    /// closes on a choice or a press outside. Closing with `None` leaves the focus to the caller.
     pub fn set_open(&self, cx: &mut Cx, id: Id, index: Option<usize>) {
+        let focused = cx.focused_id();
+        self.open_from(cx, id, index, focused);
+    }
+
+    /// [`MenuBar::set_open`] with the element that had the focus before the gesture that opens it.
+    fn open_from(&self, cx: &mut Cx, id: Id, index: Option<usize>, focused: Option<Id>) {
         let now = cx.now();
-        cx.update(&self.bar, |s, _| s.open = index);
+        cx.update(&self.bar, |s, _| {
+            if index.is_none() {
+                s.opener = None;
+            } else if s.open.is_none() {
+                s.opener = focused;
+            }
+            s.open = index;
+        });
         if index.is_some() {
             cx.update(&self.menu, |m, _| *m = MenuState::opened(now));
             cx.request_focus(menu_id(id));
@@ -119,15 +140,19 @@ pub fn menu_bar(cx: &mut Cx, id: Id, label: &str, state: MenuBar, menus: Vec<Bar
             .child(text(&m.title, t.ui_text(), t.text))
             .on_pointer(move |cx, p| {
                 if p.phase == PointerPhase::Down {
-                    cx.update(&state.bar, |s, _| s.pressed_open = s.open);
+                    // The press has already moved the focus to this title, but the context still
+                    // holds the element that had it before; that one gets it back when the menu closes.
+                    let focused = cx.focused_id();
+                    cx.update(&state.bar, |s, _| (s.pressed_open, s.pressed_focus) = (s.open, focused));
                 }
             })
             .on_click(move |cx, _| {
-                let (open, before) = cx.update(&state.bar, |s, _| (s.open, s.pressed_open.take()));
+                let (open, before, focused) =
+                    cx.update(&state.bar, |s, _| (s.open, s.pressed_open.take(), s.pressed_focus.take()));
                 if before == Some(i) {
                     state.set_open(cx, id, None);
                 } else if open != Some(i) {
-                    state.set_open(cx, id, Some(i));
+                    state.open_from(cx, id, Some(i), focused);
                 }
             })
             .on_action("button::press", move |cx| {
@@ -156,8 +181,18 @@ pub fn menu_bar(cx: &mut Cx, id: Id, label: &str, state: MenuBar, menus: Vec<Bar
                     })
                 };
                 let edges = MenuEdges { previous: step(count - 1), next: step(1) };
+                // A choice or a press outside: the focus goes back to where it was before the menu
+                // opened, or to the title when that element is gone, also when the choice removes it.
+                let title = title_id(id, i);
                 let dismiss: Rc<dyn Fn(&mut Cx)> = Rc::new(move |cx| {
-                    cx.update(&state.bar, |s, _| (s.open, s.pressed_open) = (None, None));
+                    let opener = cx.update(&state.bar, |s, _| {
+                        (s.open, s.pressed_open) = (None, None);
+                        s.opener.take()
+                    });
+                    match opener {
+                        Some(opener) => cx.return_focus(opener, title),
+                        None => cx.request_focus(title),
+                    }
                 });
                 let titles = (0..count).map(|j| title_id(id, j)).collect();
                 let items = menus[i].items.clone();
@@ -173,7 +208,7 @@ pub fn menu_bar(cx: &mut Cx, id: Id, label: &str, state: MenuBar, menus: Vec<Bar
                     edges,
                 )
                 .keep_open_on(titles);
-                row = row.child(popup);
+                row = row.child(escape_to_title(popup, state, title));
             }
             // The title has not been laid out yet (the bar has just appeared): next frame.
             None => {
@@ -184,6 +219,24 @@ pub fn menu_bar(cx: &mut Cx, id: Id, label: &str, state: MenuBar, menus: Vec<Bar
     }
     // A finger slid along the bar moves the pointer instead of scrolling, so it switches menus.
     row.touch_drag().access(Access::new(Role::MenuBar).label(label))
+}
+
+/// Escape in the menu closes it and puts the focus on its title, as menu bars on the desktop do,
+/// after the menu has had the key (Escape closes an open submenu first). Without this the popup
+/// would be dismissed like any other, and the focus would go back to where it was before.
+fn escape_to_title(mut popup: Element, state: MenuBar, title: Id) -> Element {
+    let inner = popup.behavior.on_key.take();
+    popup.on_key(move |cx, key| {
+        if inner.as_ref().is_some_and(|f| f(cx, key)) {
+            return true;
+        }
+        if key.key != "escape" {
+            return false;
+        }
+        cx.update(&state.bar, |s, _| (s.open, s.pressed_open, s.opener) = (None, None, None));
+        cx.request_focus(title);
+        true
+    })
 }
 
 #[cfg(test)]
@@ -202,6 +255,20 @@ mod tests {
         bar: MenuBar,
         /// Clicks on the view under the bar.
         behind: Rc<Cell<u32>>,
+        /// Whether the focusable editor is in the view; File > Close removes it.
+        editor: Rc<Cell<bool>>,
+    }
+
+    fn editor() -> Id {
+        Id::new("editor")
+    }
+
+    fn other() -> Id {
+        Id::new("other")
+    }
+
+    fn focusable(id: Id, label: &str) -> Element {
+        div().id(id).focusable().w_full().h(100.0).access(Access::new(Role::Group).label(label))
     }
 
     fn id() -> Id {
@@ -213,18 +280,27 @@ mod tests {
             let mut ui = Ui::new(Cx::new(Theme::object_dark()), default_keymap(), "Test");
             ui.set_viewport(800.0, 600.0, 1.0);
             let bar = MenuBar::new(&mut ui.cx);
-            let mut f = Fixture { ui, bar, behind: Rc::new(Cell::new(0)) };
+            let mut f = Fixture { ui, bar, behind: Rc::new(Cell::new(0)), editor: Rc::new(Cell::new(true)) };
             f.frame(1.0);
             f.frame(1.0);
             f
         }
 
         fn frame(&mut self, now: f64) {
-            let (bar, behind) = (self.bar, self.behind.clone());
+            let (bar, behind, shown) = (self.bar, self.behind.clone(), self.editor.clone());
             self.ui.frame(now, &mut |cx| {
                 let item = |l: &str| MenuItem::new(l, None, |_| {});
+                let close = shown.clone();
                 let menus = vec![
-                    BarMenu::new("File", vec![item("New"), item("Open")]),
+                    BarMenu::new(
+                        "File",
+                        vec![
+                            item("New"),
+                            item("Open"),
+                            MenuItem::new("Close", None, move |_| close.set(false)),
+                            MenuItem::new("Find", None, |cx| cx.request_focus(other())),
+                        ],
+                    ),
                     BarMenu::new("Edit", vec![item("Undo"), item("Redo")]),
                     BarMenu::new(
                         "View",
@@ -232,8 +308,16 @@ mod tests {
                     ),
                 ];
                 let behind = behind.clone();
-                let view =
-                    div().id(Id::new("view")).w_full().h(500.0).on_click(move |_, _| behind.set(behind.get() + 1));
+                let mut view = div()
+                    .id(Id::new("view"))
+                    .col()
+                    .w_full()
+                    .h(500.0)
+                    .on_click(move |_, _| behind.set(behind.get() + 1));
+                if shown.get() {
+                    view = view.child(focusable(editor(), "Editor"));
+                }
+                view = view.child(focusable(other(), "Search"));
                 div().id(Id::new("app")).col().child(menu_bar(cx, id(), "Main", bar, menus)).child(view)
             });
         }
@@ -464,5 +548,125 @@ mod tests {
         let edit = tree.expect(Role::MenuItem, "Edit");
         assert_eq!(edit.is_expanded(), Some(true));
         tree.expect(Role::MenuBar, "Main");
+    }
+
+    /// File opened by a click while the editor has the focus. The press puts the focus on the
+    /// title before the menu opens; the bar still remembers the editor.
+    fn file_open_from_the_editor() -> Fixture {
+        let mut f = Fixture::new();
+        f.ui.set_focus(Some(editor()));
+        f.frames(1.0);
+        let at = f.title(0);
+        f.click(at);
+        assert_eq!(f.open(), Some(0));
+        assert_eq!(f.ui.focused(), Some(menu_id(id())));
+        f
+    }
+
+    fn choose(f: &mut Fixture, item: usize) {
+        let at = f.centre_of(menu_id(id()).with(item));
+        f.click(at);
+        assert_eq!(f.open(), None);
+    }
+
+    #[test]
+    fn escape_closes_the_menu_and_puts_the_focus_on_its_title() {
+        let mut f = file_open_from_the_editor();
+        f.key("right");
+        assert_eq!(f.open(), Some(1));
+        f.key("escape");
+        assert_eq!(f.open(), None);
+        assert_eq!(f.ui.focused(), Some(title_id(id(), 1)), "the title of the menu that was open");
+        f.key("enter");
+        assert_eq!(f.open(), Some(1), "Enter on the title opens the menu again");
+    }
+
+    #[test]
+    fn escape_in_a_submenu_closes_only_the_submenu() {
+        let mut f = Fixture::new();
+        let at = f.title(2);
+        f.click(at);
+        f.key("down");
+        f.key("right");
+        f.key("escape");
+        assert_eq!(f.open(), Some(2));
+        assert_eq!(f.ui.focused(), Some(menu_id(id())));
+        f.key("escape");
+        assert_eq!(f.open(), None);
+        assert_eq!(f.ui.focused(), Some(title_id(id(), 2)));
+    }
+
+    #[test]
+    fn a_choice_gives_the_focus_back_to_the_element_that_had_it_before_the_menu_opened() {
+        let mut f = file_open_from_the_editor();
+        choose(&mut f, 0);
+        assert_eq!(f.ui.focused(), Some(editor()), "by a click");
+        let at = f.title(0);
+        f.click(at);
+        f.key("down");
+        f.key("enter");
+        assert_eq!(f.open(), None);
+        assert_eq!(f.ui.focused(), Some(editor()), "by Enter, the menu having been opened from the editor again");
+    }
+
+    #[test]
+    fn the_focus_goes_back_to_the_editor_after_the_bar_switched_menus() {
+        let mut f = file_open_from_the_editor();
+        let (x, y) = f.title(1);
+        f.ui.pointer_move(x, y, Modifiers::NONE, false);
+        f.frames(1.0);
+        f.key("right");
+        assert_eq!(f.open(), Some(2));
+        f.key("enter");
+        assert_eq!(f.open(), None);
+        assert_eq!(f.ui.focused(), Some(editor()));
+    }
+
+    #[test]
+    fn a_tap_outside_gives_the_focus_back_to_the_element_that_had_it_not_to_the_one_tapped() {
+        let mut f = file_open_from_the_editor();
+        let at = f.centre_of(other());
+        f.touch(TouchPhase::Start, at);
+        f.touch(TouchPhase::End, at);
+        f.frames(1.0);
+        assert_eq!(f.open(), None);
+        assert_eq!(f.ui.focused(), Some(editor()));
+    }
+
+    #[test]
+    fn a_tap_on_a_title_remembers_the_focus_from_before_the_tap() {
+        let mut f = Fixture::new();
+        f.ui.set_focus(Some(editor()));
+        f.frames(1.0);
+        let at = f.title(0);
+        f.touch(TouchPhase::Start, at);
+        f.touch(TouchPhase::End, at);
+        f.frames(1.0);
+        assert_eq!(f.open(), Some(0));
+        choose(&mut f, 1);
+        assert_eq!(f.ui.focused(), Some(editor()));
+    }
+
+    #[test]
+    fn a_choice_that_removes_the_element_puts_the_focus_on_the_title() {
+        let mut f = file_open_from_the_editor();
+        choose(&mut f, 2);
+        assert!(!f.editor.get(), "Close removed the editor");
+        assert_eq!(f.ui.rect_of(editor()), None);
+        assert_eq!(f.ui.focused(), Some(title_id(id(), 0)));
+    }
+
+    #[test]
+    fn a_choice_that_moves_the_focus_itself_keeps_it_there() {
+        let mut f = file_open_from_the_editor();
+        choose(&mut f, 3);
+        assert_eq!(f.ui.focused(), Some(other()));
+    }
+
+    #[test]
+    fn with_nothing_focused_before_a_choice_puts_the_focus_on_the_title() {
+        let mut f = Fixture::with_file_open();
+        choose(&mut f, 0);
+        assert_eq!(f.ui.focused(), Some(title_id(id(), 0)));
     }
 }
