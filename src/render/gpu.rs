@@ -2,9 +2,12 @@
 //! buffer per kind rebuilt every frame, one render pass with a scissor rectangle per batch.
 //!
 //! wgpu picks the API: DirectX 12 or Vulkan on Windows, Vulkan then GLES on Android, WebGL2
-//! in the browser. Nothing here is specific to one of them.
+//! in the browser. Nothing here is specific to one of them, except the order in which the
+//! backends are tried ([`backend_plan`]): on Windows OpenGL is asked only when DirectX 12 and
+//! Vulkan give no adapter, because probing it can crash inside a driver.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use bytemuck::Pod;
 
@@ -25,6 +28,56 @@ impl std::error::Error for RenderError {}
 
 fn err(e: impl std::fmt::Display) -> RenderError {
     RenderError(e.to_string())
+}
+
+/// The sets of backends to try, in order, until one gives an adapter.
+///
+/// `env` is the value of `WGPU_BACKEND` (`dx12`, `vulkan`, `gl`, comma separated, as wgpu reads
+/// it); when it names a backend it is the only set. Otherwise Windows tries DirectX 12 and Vulkan
+/// first and OpenGL only after them: enumerating OpenGL loads the driver's OpenGL DLL, and in a
+/// remote desktop session the AMD one (`atio6axx.dll`) crashes the process before any window is
+/// drawn. DirectX 12 works there too, on the WARP software adapter at worst. Other platforms keep
+/// wgpu's default, all backends in one go.
+pub(crate) fn backend_plan(env: Option<&str>, windows: bool) -> Vec<wgpu::Backends> {
+    if let Some(value) = env {
+        let backends = wgpu::Backends::from_comma_list(value);
+        if !backends.is_empty() {
+            return vec![backends];
+        }
+        log::warn!("WGPU_BACKEND={value:?} names no backend; using the default order");
+    }
+    if windows {
+        vec![wgpu::Backends::DX12 | wgpu::Backends::VULKAN, wgpu::Backends::GL]
+    } else {
+        vec![wgpu::Backends::default()]
+    }
+}
+
+/// [`backend_plan`] for this process: `WGPU_BACKEND` and the target platform.
+fn backend_plan_here() -> Vec<wgpu::Backends> {
+    backend_plan(std::env::var("WGPU_BACKEND").ok().as_deref(), cfg!(windows))
+}
+
+fn instance_for(backends: wgpu::Backends) -> wgpu::Instance {
+    let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+    descriptor.backends = backends;
+    wgpu::Instance::new(descriptor)
+}
+
+/// A window that every attempt of [`Renderer::for_window`] can make a surface of: the handle the
+/// app gave, shared, so that a failed attempt does not use it up.
+struct SharedWindow(Arc<dyn wgpu::DisplayAndWindowHandle>);
+
+impl wgpu::rwh::HasWindowHandle for SharedWindow {
+    fn window_handle(&self) -> Result<wgpu::rwh::WindowHandle<'_>, wgpu::rwh::HandleError> {
+        self.0.window_handle()
+    }
+}
+
+impl wgpu::rwh::HasDisplayHandle for SharedWindow {
+    fn display_handle(&self) -> Result<wgpu::rwh::DisplayHandle<'_>, wgpu::rwh::HandleError> {
+        self.0.display_handle()
+    }
 }
 
 /// A picture read back from the GPU: straight RGBA, 4 bytes per pixel, rows top to bottom.
@@ -113,21 +166,50 @@ pub struct Renderer {
 impl Renderer {
     /// A renderer and the surface of a window (anything winit's `Window` in an `Arc` converts
     /// from), `size` in physical pixels. The surface is created first so the adapter is one that
-    /// can draw to it, which Android needs.
+    /// can draw to it, which Android needs. The backends are tried in the order of
+    /// [`backend_plan`]; `WGPU_BACKEND` overrides it.
     pub fn for_window(
         target: impl Into<wgpu::SurfaceTarget<'static>>,
         size: (u32, u32),
     ) -> Result<(Renderer, WindowSurface), RenderError> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let surface = instance.create_surface(target).map_err(err)?;
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        }))
-        .map_err(err)?;
-        let renderer = Self::with_adapter(&adapter)?;
-        let config = renderer.configure_surface(&surface, &adapter, size);
-        Ok((renderer, WindowSurface { surface, config }))
+        // A window handle can be shared between attempts; any other target (a handle without a
+        // display) is used once, by the first attempt.
+        let (shared, mut once) = match target.into() {
+            wgpu::SurfaceTarget::DisplayAndWindow(handle) => (Some(Arc::from(handle)), None),
+            other => (None, Some(other)),
+        };
+        let mut last = RenderError("no backend to try".into());
+        for backends in backend_plan_here() {
+            let target = match &shared {
+                Some(handle) => wgpu::SurfaceTarget::DisplayAndWindow(Box::new(SharedWindow(Arc::clone(handle)))),
+                None => match once.take() {
+                    Some(target) => target,
+                    None => break,
+                },
+            };
+            let instance = instance_for(backends);
+            let surface = match instance.create_surface(target) {
+                Ok(surface) => surface,
+                Err(e) => {
+                    log::info!("no surface on {backends:?}: {e}");
+                    last = err(e);
+                    continue;
+                }
+            };
+            let options = wgpu::RequestAdapterOptions { compatible_surface: Some(&surface), ..Default::default() };
+            match pollster::block_on(instance.request_adapter(&options)) {
+                Ok(adapter) => {
+                    let renderer = Self::with_adapter(&adapter)?;
+                    let config = renderer.configure_surface(&surface, &adapter, size);
+                    return Ok((renderer, WindowSurface { surface, config }));
+                }
+                Err(e) => {
+                    log::info!("no adapter on {backends:?}: {e}");
+                    last = err(e);
+                }
+            }
+        }
+        Err(last)
     }
 
     /// Like [`for_window`](Self::for_window) for a `<canvas>`. The browser cannot block, so the
@@ -188,12 +270,21 @@ impl Renderer {
         config
     }
 
-    /// A renderer with no window, for [`Renderer::render_to_image`].
+    /// A renderer with no window, for [`Renderer::render_to_image`]. The backends are tried in the
+    /// order of [`backend_plan`], like for a window.
     pub fn headless() -> Result<Renderer, RenderError> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let adapter =
-            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).map_err(err)?;
-        Self::with_adapter(&adapter)
+        let mut last = RenderError("no backend to try".into());
+        for backends in backend_plan_here() {
+            let instance = instance_for(backends);
+            match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())) {
+                Ok(adapter) => return Self::with_adapter(&adapter),
+                Err(e) => {
+                    log::info!("no adapter on {backends:?}: {e}");
+                    last = err(e);
+                }
+            }
+        }
+        Err(last)
     }
 
     fn with_adapter(adapter: &wgpu::Adapter) -> Result<Renderer, RenderError> {
@@ -626,5 +717,34 @@ mod tests {
         let soft = img.pixel(42, 30)[0];
         assert!(soft > 0 && soft < edge, "in the blur: {soft}");
         assert_eq!(img.pixel(46, 30)[0], 0, "past the blur");
+    }
+
+    #[test]
+    fn windows_tries_directx_12_and_vulkan_before_opengl() {
+        use wgpu::Backends;
+        let plan = backend_plan(None, true);
+        assert_eq!(plan, [Backends::DX12 | Backends::VULKAN, Backends::GL]);
+        assert!(!plan[0].contains(Backends::GL), "OpenGL is not probed while the first set can still give an adapter");
+    }
+
+    #[test]
+    fn other_platforms_keep_the_default_of_wgpu() {
+        assert_eq!(backend_plan(None, false), [wgpu::Backends::default()]);
+    }
+
+    #[test]
+    fn wgpu_backend_overrides_the_order_on_every_platform() {
+        use wgpu::Backends;
+        for windows in [true, false] {
+            assert_eq!(backend_plan(Some("gl"), windows), [Backends::GL]);
+            assert_eq!(backend_plan(Some("dx12"), windows), [Backends::DX12]);
+            assert_eq!(backend_plan(Some("Vulkan, d3d12"), windows), [Backends::VULKAN | Backends::DX12]);
+        }
+    }
+
+    #[test]
+    fn a_wgpu_backend_that_names_nothing_is_ignored() {
+        assert_eq!(backend_plan(Some(""), true), backend_plan(None, true));
+        assert_eq!(backend_plan(Some("directx"), false), backend_plan(None, false));
     }
 }

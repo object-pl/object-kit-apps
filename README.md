@@ -131,6 +131,12 @@ Two things the tokens do not promise: the primary button of the cream products (
 
 A role the file leaves out keeps the value of the roles the app passes for that base. The result is a `PaletteTheme`: the `Theme` and a list of warnings, which holds an ignored colour or role and every failed check of `audit`, so a theme under the contrast of the kit is shown and the person is told. A file that is not JSON, not an object, or has no valid `id` or `base` is a `PaletteError`, whose text is one line.
 
+## Graphics backends
+
+`Renderer::for_window` and `Renderer::headless` try sets of wgpu backends in turn and take the first adapter one of them gives. On Windows the first set is DirectX 12 and Vulkan, and OpenGL is tried only when neither has an adapter. The order exists because wgpu, when asked for every backend at once, also enumerates OpenGL, and in a remote desktop (RDP) session the AMD OpenGL driver (`atio6axx.dll`) crashes the process with 0xc0000005 before the window is drawn. DirectX 12 runs in such a session, on the WARP software adapter if nothing else. Android, Linux and the browser keep wgpu's default.
+
+The environment variable `WGPU_BACKEND` replaces the order on every platform. It takes wgpu's comma-separated names (`dx12`, `vulkan`, `gl`, `metal`); `WGPU_BACKEND=dx12` is the workaround when a Vulkan driver misbehaves as well. A value that names no backend is ignored with a warning in the log. The backend in use is in `Renderer::backend`.
+
 ## Develop
 
 ```
