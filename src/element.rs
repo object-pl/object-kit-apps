@@ -95,7 +95,11 @@ pub struct Look {
     pub bg: Option<Color>,
     pub border: Option<(Color, f32)>,
     pub hover_bg: Option<Color>,
+    /// The fill while the primary button or a finger holds the element down.
+    pub active_bg: Option<Color>,
     pub focus_ring: Option<Color>,
+    /// The focus ring is drawn around the element with 1 px between them, not inside it.
+    pub focus_outside: bool,
     /// Children are clipped to this element's rectangle.
     pub clip: bool,
     /// A 1 px line through the middle of the element along its long side (a splitter): always
@@ -436,6 +440,12 @@ impl Element {
         self
     }
 
+    /// The fill while the element is pressed and the pointer is still over it.
+    pub fn active_bg(mut self, color: Color) -> Self {
+        self.look.active_bg = Some(color);
+        self
+    }
+
     /// A 1 px line through the middle along the long side: while hovered or focused, or always
     /// when `always` is set (a splitter being dragged).
     pub fn center_line(mut self, color: Color, always: bool) -> Self {
@@ -452,6 +462,12 @@ impl Element {
     /// A 1 px ring in `color` inside the element while it has keyboard focus.
     pub fn focus_ring(mut self, color: Color) -> Self {
         self.look.focus_ring = Some(color);
+        self
+    }
+
+    /// Draws the focus ring around the element, 1 px away from it, so that it shows on the panel whatever the fill is.
+    pub fn focus_outside(mut self) -> Self {
+        self.look.focus_outside = true;
         self
     }
 

@@ -7,6 +7,7 @@ use crate::a11y::Access;
 use crate::context::{Cx, Entity};
 use crate::element::{Element, Id, div, text};
 use crate::icons::{Icon, SIZE_SMALL, icon_sized};
+use crate::tokens::layout;
 
 #[derive(Clone, Debug)]
 pub struct Tab {
@@ -134,8 +135,7 @@ pub fn tabs_in(
             .row()
             .items_center()
             .gap(8.0)
-            .pl(12.0)
-            .pr(8.0)
+            .px(layout::TEXT_INSET)
             .h(t.bar_height())
             .no_shrink()
             .bg(if is_active { t.tab_active } else { Color::TRANSPARENT })
@@ -187,7 +187,7 @@ pub fn tabs_in(
     }
     strip = strip.child(tab_row).child(div().grow(1.0));
     if let Some(status) = status {
-        strip = strip.child(div().row().items_center().pr(12.0).clip().child(status));
+        strip = strip.child(div().row().items_center().pr(layout::TEXT_INSET).clip().child(status));
     }
 
     let (st_prev, st_next, st_first, st_last) = (*state, *state, *state, *state);

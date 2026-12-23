@@ -12,10 +12,14 @@
 //! that sets tokens becomes a [`Palette`] of `tokens::PALETTES`: its roles are the tokens it names, by
 //! the same table of CSS names as the products. It must name every role.
 //!
+//! A fourth input, `tokens.css` of `@object/kit-shell`, holds the measures and the shades of the control states that
+//! every shell of the web kits shares. They become `tokens::layout` and `tokens::state`. Which role is mixed with
+//! which is written in [`crate::Theme`] here, so the generator stops when the sheet binds a state to another role.
+//!
 //! ```text
 //! cargo run --example gen_tokens                 # writes src/tokens.rs
 //! cargo run --example gen_tokens -- --check      # exits 1 when src/tokens.rs is out of date
-//! cargo run --example gen_tokens -- --tokens <tokens.json> --products <dir> --palettes <app-palettes.json> --out <file>
+//! cargo run --example gen_tokens -- --tokens <tokens.json> --products <dir> --palettes <app-palettes.json> --shell <tokens.css> --out <file>
 //! ```
 //!
 //! The default paths are the ones of the object-system monorepo. The output is committed, so the
@@ -38,6 +42,7 @@ const ROLES: &[(&str, &str, &str)] = &[
     ("selected", "paper-fill-selected", "A selected row, tool or text."),
     ("line", "paper-line", "Frames of cards and separators."),
     ("line_focus", "paper-line-focus", "Frame of an input, menu or button group; a hovered or focused line."),
+    ("control", "paper-card-hover", "A button with a fill at rest."),
     ("ink", "text-dark", "Text on the sheet."),
     ("muted", "paper-text-muted", "Secondary text on the sheet."),
     ("disabled", "paper-disabled-ink", "Label and line of a disabled control."),
@@ -49,6 +54,65 @@ const ROLES: &[(&str, &str, &str)] = &[
     ("accent_hover", "color-accent-light", "Primary button on hover."),
     ("accent_active", "color-accent-active", "Primary button pressed."),
     ("on_accent", "color-on-accent", "Label on an accent fill."),
+];
+
+/// (field of `Roles`, CSS custom property that a product may set for it): the action as a fill on paper. A product whose
+/// action is a cream sets a dark step of its scale for light paper, because a filled button has no frame to show it.
+const ON_PAPER: &[(&str, &str)] = &[
+    ("accent", "paper-action"),
+    ("accent_hover", "paper-action-light"),
+    ("accent_active", "paper-action-active"),
+    ("on_accent", "paper-on-action"),
+];
+
+/// (constant, CSS custom property of the shell, what it is).
+const MEASURES: &[(&str, &str, &str)] = &[
+    ("GAP", "obj-gap", "Between two frames, and from a frame to a box with a fill of its own."),
+    ("TEXT_INSET", "obj-text-inset", "From the left and right frame to text and icons without a fill of their own."),
+    ("HEADER_HEIGHT", "obj-hdr-h", "The top bar."),
+    ("RAIL_WIDTH", "obj-rail-w", "The icon rail, its frame included."),
+    ("RAIL_BUTTON", "obj-rail-icon", "A button of the rail."),
+    ("RAIL_ICON", "obj-rail-glyph", "The icon in a button of the rail."),
+    ("RAIL_GAP", "obj-rail-gap", "Between two buttons of the rail."),
+    ("PANEL_HEADER_HEIGHT", "obj-panel-hdr-h", "The header of a panel."),
+    ("CONTROL_HEIGHT", "obj-ctl-h", "A button or a field in a panel."),
+    ("CONTROL_INSET", "obj-ctl-pad-x", "From the side of a button to its label."),
+    ("BADGE_HEIGHT", "obj-badge-h", "A badge, a chip or a tag. It has a fill and no frame."),
+    ("BADGE_INSET", "obj-badge-pad-x", "From the side of a badge to its label."),
+    ("ROW_HEIGHT", "obj-tree-row-h", "A row of a tree or a list."),
+];
+
+/// (CSS custom property of the shell, the role it must be): the states [`crate::Theme`] takes from a role as it is.
+const BINDINGS: &[(&str, &str)] = &[
+    ("obj-ctl-fill", "paper-card-hover"),
+    ("obj-ctl-fill-hover", "paper-fill-hover"),
+    ("obj-ctl-fill-selected", "paper-cue"),
+    ("obj-ctl-on-selected", "paper"),
+];
+
+/// (constant, CSS custom property of the shell, the role kept, the role mixed in, what it is).
+const SHADES: &[(&str, &str, &str, &str, &str)] = &[
+    (
+        "CONTROL_ACTIVE",
+        "obj-ctl-fill-active",
+        "paper-card-hover",
+        "text-dark",
+        "A pressed button: `control` in the ink.",
+    ),
+    (
+        "SELECTED_HOVER",
+        "obj-ctl-fill-selected-hover",
+        "paper-cue",
+        "paper",
+        "A selected icon on hover: `cue` in the paper.",
+    ),
+    (
+        "SELECTED_ACTIVE",
+        "obj-ctl-fill-selected-active",
+        "paper-cue",
+        "text-dark",
+        "A selected icon pressed: `cue` in the ink.",
+    ),
 ];
 
 const SCALES: &[&str] = &["teal", "orange", "navy", "terracotta", "petrol", "saffron", "olive", "neutral"];
@@ -67,6 +131,7 @@ fn main() {
     let mut tokens = PathBuf::from("../../Applications/object-themes/kit/tokens/tokens.json");
     let mut products = PathBuf::from("../../Applications/object-themes/themes/src/products");
     let mut palettes = PathBuf::from("../../Applications/object-themes/themes/src/palettes/app-palettes.json");
+    let mut shell = PathBuf::from("../kit-shell/src/tokens.css");
     let mut out = PathBuf::from("src/tokens.rs");
     let mut check = false;
     let mut args = std::env::args().skip(1);
@@ -76,11 +141,12 @@ fn main() {
             "--tokens" => tokens = args.next().expect("--tokens needs a path").into(),
             "--products" => products = args.next().expect("--products needs a path").into(),
             "--palettes" => palettes = args.next().expect("--palettes needs a path").into(),
+            "--shell" => shell = args.next().expect("--shell needs a path").into(),
             "--out" => out = args.next().expect("--out needs a path").into(),
             other => panic!("unknown argument {other}"),
         }
     }
-    let text = generate(&tokens, &products, &palettes);
+    let text = generate(&tokens, &products, &palettes, &shell);
     if check {
         let have = std::fs::read_to_string(&out).unwrap_or_default().replace("\r\n", "\n");
         if have != text {
@@ -94,7 +160,7 @@ fn main() {
     }
 }
 
-fn generate(tokens: &Path, products: &Path, palettes: &Path) -> String {
+fn generate(tokens: &Path, products: &Path, palettes: &Path, shell: &Path) -> String {
     let json: Value =
         serde_json::from_str(&std::fs::read_to_string(tokens).expect("read tokens.json")).expect("tokens.json is JSON");
     let (light, dark) = flatten(&json);
@@ -102,7 +168,7 @@ fn generate(tokens: &Path, products: &Path, palettes: &Path) -> String {
     let mut s = String::new();
     s.push_str("//! The Object design tokens as Rust constants.\n//!\n");
     s.push_str("//! Generated by `examples/gen_tokens.rs` from `@object/themes` (`tokens.json` and the product\n");
-    s.push_str("//! sheets). Do not edit; change the tokens and run `cargo run --example gen_tokens`. CI checks\n");
+    s.push_str("//! sheets) and `@object/kit-shell` (the measures). Do not edit; change the tokens and run `cargo run --example gen_tokens`. CI checks\n");
     s.push_str("//! that this file is up to date. Colours are `0xRRGGBB`.\n\n");
 
     s.push_str("/// A drop shadow: offset, blur radius and colour with its opacity, in logical pixels.\n");
@@ -196,7 +262,8 @@ fn generate(tokens: &Path, products: &Path, palettes: &Path) -> String {
             let name = format!("{}_{mode_name}", id.to_uppercase());
             let _ = writeln!(s, "/// {variant}, {}.\npub const {name}: Roles = Roles {{", mode_name.to_lowercase());
             for (field, css, _) in ROLES {
-                let value = resolve(&map, css, 0);
+                let on_paper = ON_PAPER.iter().find(|(f, name)| f == field && map.contains_key(*name));
+                let value = resolve(&map, on_paper.map_or(*css, |(_, name)| *name), 0);
                 let _ = writeln!(s, "    {field}: {},", hex(&value, css));
             }
             s.push_str("};\n\n");
@@ -210,6 +277,7 @@ fn generate(tokens: &Path, products: &Path, palettes: &Path) -> String {
     }
     s.push_str("    }\n}\n");
     palettes_section(&mut s, palettes);
+    shell_section(&mut s, shell);
     s
 }
 
@@ -285,6 +353,43 @@ fn palettes_section(s: &mut String, path: &Path) {
         let _ = writeln!(s, "            {css:?} => self.{field} = value,");
     }
     s.push_str("            _ => return false,\n        }\n        true\n    }\n}\n");
+}
+
+/// The measures and the shades of the control states of the web shells: `tokens::layout` and `tokens::state`.
+fn shell_section(s: &mut String, path: &Path) {
+    let css = strip_comments(&std::fs::read_to_string(path).expect("read tokens.css of the shell"));
+    let mut map = Map::new();
+    for decl in css.split([';', '{', '}']) {
+        if let Some((name, value)) = decl.split_once(':')
+            && let Some(name) = name.trim().strip_prefix("--")
+        {
+            map.insert(name.to_owned(), value.trim().to_owned());
+        }
+    }
+    s.push_str("\n/// The measures that every shell of the Object kits shares, in logical pixels.\npub mod layout {\n");
+    for (name, css, doc) in MEASURES {
+        let value = resolve(&map, css, 0);
+        let px: f32 = value
+            .strip_suffix("px")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or_else(|| panic!("--{css} is {value:?}, not px"));
+        let _ = writeln!(s, "    /// {doc} (`--{css}`)\n    pub const {name}: f32 = {px:?};");
+    }
+    s.push_str("}\n\n/// How much of its own colour a control keeps in a state; the rest is the colour it is mixed with.\npub mod state {\n");
+    for (css, role) in BINDINGS {
+        let value = map.get(*css).unwrap_or_else(|| panic!("--{css} is not defined"));
+        assert_eq!(value, &format!("var(--{role})"), "--{css} moved to another role: change Theme and this table");
+    }
+    for (name, css, kept, other, doc) in SHADES {
+        let value = map.get(*css).unwrap_or_else(|| panic!("--{css} is not defined"));
+        let share = value
+            .strip_prefix(&format!("color-mix(in srgb, var(--{kept}) "))
+            .and_then(|v| v.strip_suffix(&format!("%, var(--{other}))")))
+            .and_then(|v| v.parse::<f32>().ok())
+            .unwrap_or_else(|| panic!("--{css} is {value:?}: it moved to other roles, change Theme and this table"));
+        let _ = writeln!(s, "    /// {doc} (`--{css}`)\n    pub const {name}: f32 = {:?};", share / 100.0);
+    }
+    s.push_str("}\n");
 }
 
 #[derive(PartialEq, Clone, Copy)]

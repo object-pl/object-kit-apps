@@ -3,6 +3,7 @@ use accesskit::{Live, Role};
 use crate::a11y::Access;
 use crate::context::Cx;
 use crate::element::{Element, Id, div, text};
+use crate::tokens::layout;
 
 /// The status bar. `left` holds what is true now (the caret position, the language, the unsaved
 /// count) and is never announced: a screen reader would speak at every key press. `messages` are
@@ -27,7 +28,7 @@ pub fn status_bar(cx: &Cx, id: Id, left: &[String], messages: &[String], right: 
         .items_center()
         .justify_between()
         .h(t.row_height())
-        .px(12.0)
+        .px(layout::TEXT_INSET)
         .no_shrink()
         .bg(t.paper)
         .border(t.line)

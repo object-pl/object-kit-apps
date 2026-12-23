@@ -5,13 +5,14 @@ use accesskit::Role;
 use crate::a11y::Access;
 use crate::context::Cx;
 use crate::element::{Element, Id, div, text};
+use crate::tokens::layout;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ButtonKind {
     /// The one action the screen is for. The only widget drawn in the accent colour.
     Primary,
     Secondary,
-    /// No outline: toolbar and panel header actions.
+    /// No fill at rest: toolbar and panel header actions.
     Ghost,
 }
 
@@ -19,14 +20,13 @@ pub enum ButtonKind {
 pub fn button(cx: &Cx, id: Id, label: &str, kind: ButtonKind, on_press: impl Fn(&mut Cx) + 'static) -> Element {
     let t = &cx.theme;
     let press: Rc<dyn Fn(&mut Cx)> = Rc::new(on_press);
-    // As the kit draws them: 24 px, a 1 px frame in the ink, the label in the ink on the card;
-    // the primary button is the action colour with a semibold label; a ghost button has no frame.
-    let (fg, bg, border, hover) = match kind {
-        ButtonKind::Primary => (t.on_accent, Some(t.accent), Some(t.text), t.accent_hover),
-        ButtonKind::Secondary => (t.text, None, Some(t.text), t.hover),
-        ButtonKind::Ghost => (t.text, None, None, t.hover),
+    // As the kit draws them (owner, 2026-12-23): 24 px, a fill and no frame in any state, the label in the regular
+    // weight, a shade of the fill for hover and one for pressed. The focus ring stands outside, on the panel.
+    let (fg, bg, hover, active) = match kind {
+        ButtonKind::Primary => (t.on_accent, Some(t.accent), t.accent_hover, t.accent_active),
+        ButtonKind::Secondary => (t.text, Some(t.control), t.hover, t.control_active()),
+        ButtonKind::Ghost => (t.text, None, t.hover, t.control_active()),
     };
-    let weight = if kind == ButtonKind::Primary { 600 } else { 400 };
     let on_click = press.clone();
     let mut e = div()
         .id(id)
@@ -36,19 +36,18 @@ pub fn button(cx: &Cx, id: Id, label: &str, kind: ButtonKind, on_press: impl Fn(
         .items_center()
         .justify_center()
         .h(t.control_height())
-        .px(8.0)
+        .px(layout::CONTROL_INSET)
         .no_shrink()
         .hover_bg(hover)
+        .active_bg(active)
         .focus_ring(t.focus)
-        .child(text(label, t.ui_text().weight(weight), fg))
+        .focus_outside()
+        .child(text(label, t.ui_text(), fg))
         .on_click(move |cx, _| on_click(cx))
         .on_action("button::press", move |cx| press(cx))
         .access(Access::new(Role::Button).label(label));
     if let Some(bg) = bg {
         e = e.bg(bg);
-    }
-    if let Some(b) = border {
-        e = e.border(b);
     }
     e
 }

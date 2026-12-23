@@ -14,6 +14,8 @@ pub(crate) struct Paint<'a> {
     /// Nodes on the path from the pointer's node up to the root.
     pub hover: &'a HashSet<usize>,
     pub focus: Option<usize>,
+    /// The node that is held down: a release on it is a click.
+    pub pressed: Option<usize>,
 }
 
 impl Paint<'_> {
@@ -51,7 +53,10 @@ impl Paint<'_> {
         {
             let hovered = self.hover.contains(&index);
             let node = &mut self.laid.nodes[index];
-            let bg = if hovered { node.look.hover_bg.or(node.look.bg) } else { node.look.bg };
+            let mut bg = if hovered { node.look.hover_bg.or(node.look.bg) } else { node.look.bg };
+            if hovered && self.pressed == Some(index) {
+                bg = node.look.active_bg.or(bg);
+            }
             if let Some(bg) = bg {
                 match node.look.rounded {
                     Some((radii, _)) => self.scene.rounded_quad(rect, bg, radii),
@@ -124,7 +129,12 @@ impl Paint<'_> {
                 self.scene.push_clip(c);
             }
             // Inside a frame the outline sits one px further in, so both lines show.
-            let at = if self.laid.nodes[index].look.border.is_some() { rect.inflate(-1.0) } else { rect };
+            let look = &self.laid.nodes[index].look;
+            let at = match (look.focus_outside, look.border.is_some()) {
+                (true, _) => rect.inflate(2.0),
+                (false, true) => rect.inflate(-1.0),
+                (false, false) => rect,
+            };
             self.scene.border(at, ring, 1.0);
             if clip.is_some() {
                 self.scene.pop_clip();

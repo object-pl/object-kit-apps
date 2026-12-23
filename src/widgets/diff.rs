@@ -27,6 +27,7 @@ use super::scroll::{HasScroll, Scroll, rows};
 use crate::a11y::Access;
 use crate::context::{Cx, Entity};
 use crate::element::{Element, Id, div, text};
+use crate::tokens::layout;
 
 /// Colours of the characters of each line: char ranges within the line and the colour.
 pub type Spans = Vec<Vec<(Range<usize>, Color)>>;
@@ -517,12 +518,13 @@ fn chip(cx: &Cx, id: Id, label: &str, toggled: Option<bool>, on_press: impl Fn(&
         .row()
         .items_center()
         .h(t.row_height() - 2.0)
-        .px(8.0)
+        .px(layout::CONTROL_INSET)
         .no_shrink()
-        .bg(if on { t.selection } else { Color::TRANSPARENT })
-        .border(t.line)
-        .hover_bg(t.hover)
+        .bg(if on { t.selection } else { t.control })
+        .hover_bg(if on { t.selection } else { t.hover })
+        .active_bg(t.control_active())
         .focus_ring(t.focus)
+        .focus_outside()
         .child(text(label, t.ui_text(), t.text))
         .on_click(move |cx, _| click(cx))
         .on_action("button::press", move |cx| press(cx))
@@ -596,7 +598,7 @@ pub fn diff_view(
             .row()
             .items_center()
             .gap(8.0)
-            .px(12.0)
+            .px(layout::TEXT_INSET)
             .h(t.bar_height())
             .no_shrink()
             .child(text(title, t.code_text().line_height(16.0), t.text))

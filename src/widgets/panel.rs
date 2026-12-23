@@ -6,6 +6,7 @@ use crate::a11y::Access;
 use crate::context::Cx;
 use crate::element::{Cursor, Element, Id, div, text};
 use crate::input::{Keystroke, Pointer};
+use crate::tokens::layout;
 
 /// What the parts of a header that are not controls do: they are the handle that a panel is
 /// dragged by (the dock). `pointer` gets the presses and moves, `key` the keys while a drag holds the pointer.
@@ -17,8 +18,8 @@ pub struct Grip {
 
 /// The header of a panel, 32 px high, from left to right: an optional icon, the title in mono
 /// 11 px semibold capitals, `options` (a segmented control), a gap that takes the rest, a counter
-/// in muted mono, a status slot and the actions (icon buttons, the "..." menu). The padding is
-/// 12 px on the left and 8 px on the right, the gap between parts 8 px.
+/// in muted mono, a status slot and the actions (icon buttons, the "..." menu). The icon
+/// and the text stand 8 px from the frame; an icon button at the right end stands 4 px from it, its icon over 8 px.
 #[derive(Default)]
 pub struct PanelHeader {
     icon: Option<Element>,
@@ -92,7 +93,17 @@ impl PanelHeader {
             }
             None => part,
         };
-        let mut row = div().id(id).row().items_center().gap(8.0).h(t.bar_height()).pl(12.0).pr(8.0).no_shrink().clip();
+        let right = if self.actions.is_empty() { layout::TEXT_INSET } else { layout::GAP };
+        let mut row = div()
+            .id(id)
+            .row()
+            .items_center()
+            .gap(8.0)
+            .h(t.bar_height())
+            .pl(layout::TEXT_INSET)
+            .pr(right)
+            .no_shrink()
+            .clip();
         if let Some(icon) = self.icon {
             row = row.child(handle(div().row().items_center().child(icon), "grip-icon"));
         }

@@ -170,8 +170,16 @@ impl Ui {
         let hover = self.hover_path();
         self.scene.clear();
         let focus_index = self.focus.and_then(|id| self.laid.find(id));
-        Paint { laid: &mut self.laid, scene: &mut self.scene, cx: &mut self.cx, hover: &hover, focus: focus_index }
-            .paint_all();
+        let pressed = self.press.as_ref().and_then(|p| p.id.map_or(Some(p.index), |id| self.laid.find(id)));
+        Paint {
+            laid: &mut self.laid,
+            scene: &mut self.scene,
+            cx: &mut self.cx,
+            hover: &hover,
+            focus: focus_index,
+            pressed,
+        }
+        .paint_all();
         self.seen_changes = self.cx.change_count();
         self.dirty = false;
         self.next_frame = self.cx.take_frame_request();

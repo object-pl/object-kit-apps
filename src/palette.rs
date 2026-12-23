@@ -282,6 +282,7 @@ mod tests {
                 ("paper", t.paper),
                 ("surface-section", t.raised),
                 ("surface-section-hover", t.raised_hover),
+                ("paper-card-hover", t.control),
                 ("paper-fill-hover", t.hover),
                 ("paper-fill-selected", t.selection),
                 ("paper-line", t.line),

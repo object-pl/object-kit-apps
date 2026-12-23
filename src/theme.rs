@@ -15,7 +15,7 @@
 //! the ink where the others have the muted ink, a keyword is bold, a comment is italic.
 
 use crate::render::{Color, TextStyle};
-use crate::tokens::{self, Mode, Product, Roles};
+use crate::tokens::{self, Mode, Product, Roles, layout, state};
 
 #[derive(Clone, Debug)]
 pub struct Theme {
@@ -45,6 +45,8 @@ pub struct Theme {
     pub line: Color,
     /// Frame of an input, a menu and a button group; the major lines.
     pub line_strong: Color,
+    /// A button with a fill, at rest. It has no frame in any state.
+    pub control: Color,
     /// Text.
     pub text: Color,
     pub text_muted: Color,
@@ -100,6 +102,7 @@ impl Theme {
             selection: c(r.selected),
             line: c(r.line),
             line_strong: c(r.line_focus),
+            control: c(r.control),
             text: c(r.ink),
             text_muted: c(r.muted),
             disabled: c(r.disabled),
@@ -144,9 +147,29 @@ impl Theme {
         if self.touch { 36.0 } else { 24.0 }
     }
 
-    /// How far a highlighted row stops from the frame of its panel: 12 px.
+    /// How far a highlighted row stops from the frame of its panel: 4 px, as every box with a fill.
     pub fn row_inset(&self) -> f32 {
-        12.0
+        layout::GAP
+    }
+
+    /// A button with a fill while it is pressed: a step further from the paper than at rest.
+    pub fn control_active(&self) -> Color {
+        self.text.mix(self.control, state::CONTROL_ACTIVE)
+    }
+
+    /// The fill of a selected icon under the pointer: a step towards the paper.
+    pub fn cue_hover(&self) -> Color {
+        self.paper.mix(self.cue, state::SELECTED_HOVER)
+    }
+
+    /// The fill of a selected icon while it is pressed: a step towards the ink.
+    pub fn cue_active(&self) -> Color {
+        self.text.mix(self.cue, state::SELECTED_ACTIVE)
+    }
+
+    /// The colour of an icon in a button that is on or off: the paper on the cue, or the ink.
+    pub fn toggle_icon(&self, on: bool) -> Color {
+        if on { self.paper } else { self.text }
     }
 
     /// Height of buttons and fields: 24 px as in the kit.
@@ -200,6 +223,10 @@ pub fn audit(t: &Theme) -> Vec<String> {
         ("selected", t.selection),
         ("hover", t.hover),
     ];
+    for (what, bg) in [("a button", t.control), ("a pressed button", t.control_active())] {
+        let r = t.text.contrast(bg);
+        need(r >= TEXT, format!("ink on {what} is {r:.2}"));
+    }
     for (what, bg) in fills {
         for (role, fg) in [("ink", t.text), ("muted", t.text_muted)] {
             let r = fg.contrast(bg);
@@ -224,6 +251,9 @@ pub fn audit(t: &Theme) -> Vec<String> {
         ("cue on paper", t.cue, t.paper),
         ("disabled text", t.disabled, t.paper),
         ("focus outline", t.focus, t.paper),
+        ("selected icon", t.paper, t.cue),
+        ("selected icon on hover", t.paper, t.cue_hover()),
+        ("selected icon pressed", t.paper, t.cue_active()),
     ] {
         let r = fg.contrast(bg);
         need(r >= GRAPHIC, format!("{what} is {r:.2}"));
@@ -332,6 +362,30 @@ mod tests {
         assert_eq!(Theme::new(Product::Phenome, Mode::Light).cue, Color::hex(tokens::scale::NAVY_800));
         assert_eq!(Theme::new(Product::Phenome, Mode::Dark).cue, Color::hex(tokens::scale::NAVY_300));
         assert_eq!(Theme::new(Product::Phenome, Mode::Dark).accent, Color::hex(tokens::scale::SAFFRON_300));
+    }
+
+    #[test]
+    fn the_action_shows_on_light_paper_without_a_frame_in_the_cream_products() {
+        // The cream of Fraxin and Tila is 1.04:1 on light paper; their sheets give a dark step with a light label.
+        for (product, fill) in
+            [(Product::Fraxin, tokens::scale::OLIVE_700), (Product::Tila, tokens::scale::TERRACOTTA_700)]
+        {
+            let (light, dark) = (Theme::new(product, Mode::Light), Theme::new(product, Mode::Dark));
+            assert_eq!(light.accent, Color::hex(fill), "{}", light.id);
+            assert!(light.accent.contrast(light.paper) >= 3.0, "{}", light.id);
+            assert_eq!(dark.accent, Color::hex(tokens::scale::SAFFRON_100), "{}", dark.id);
+        }
+    }
+
+    #[test]
+    fn a_state_is_a_shade_of_its_own() {
+        for t in Product::ALL.iter().flat_map(|p| [Theme::new(*p, Mode::Light), Theme::new(*p, Mode::Dark)]) {
+            for (rest, hover, pressed) in
+                [(t.control, t.hover, t.control_active()), (t.cue, t.cue_hover(), t.cue_active())]
+            {
+                assert!(rest != hover && hover != pressed && pressed != rest, "{}", t.id);
+            }
+        }
     }
 
     #[test]
