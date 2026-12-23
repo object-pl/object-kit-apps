@@ -17,6 +17,7 @@
 //! which is written in [`crate::Theme`] here, so the generator stops when the sheet binds a state to another role.
 //!
 //! ```text
+//! cargo run --example gen_tokens -- --release    # also raises the patch version and writes its release note
 //! cargo run --example gen_tokens                 # writes src/tokens.rs
 //! cargo run --example gen_tokens -- --check      # exits 1 when src/tokens.rs is out of date
 //! cargo run --example gen_tokens -- --tokens <tokens.json> --products <dir> --palettes <app-palettes.json> --shell <tokens.css> --out <file>
@@ -134,10 +135,12 @@ fn main() {
     let mut shell = PathBuf::from("../kit-shell/src/tokens.css");
     let mut out = PathBuf::from("src/tokens.rs");
     let mut check = false;
+    let mut release = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--check" => check = true,
+            "--release" => release = true,
             "--tokens" => tokens = args.next().expect("--tokens needs a path").into(),
             "--products" => products = args.next().expect("--products needs a path").into(),
             "--palettes" => palettes = args.next().expect("--palettes needs a path").into(),
@@ -150,14 +153,46 @@ fn main() {
     if check {
         let have = std::fs::read_to_string(&out).unwrap_or_default().replace("\r\n", "\n");
         if have != text {
-            eprintln!("{} is out of date: run `cargo run --example gen_tokens`", out.display());
+            eprintln!(
+                "{} is out of date: the web kits changed a colour or a measure. Run `cargo run --example gen_tokens -- --release` \
+                 in code/Libraries/kit-editor-rs and commit what it writes",
+                out.display()
+            );
             std::process::exit(1);
         }
         println!("{} is up to date", out.display());
     } else {
+        let changed = std::fs::read_to_string(&out).unwrap_or_default().replace("\r\n", "\n") != text;
         std::fs::write(&out, text).expect("write the output");
         println!("wrote {}", out.display());
+        if release && changed {
+            next_patch(Path::new("../../ui-releases"));
+        }
     }
+}
+
+/// The next patch version in Cargo.toml and Cargo.lock and its note in `notes`: what the release check asks for when
+/// a file of the crate changes. Only a change of the tokens gets here, so a second run does not raise it again.
+fn next_patch(notes: &Path) {
+    const NAME: &str = "name = \"object-kit-apps\"\nversion = \"";
+    let read = |p: &str| std::fs::read_to_string(p).unwrap_or_else(|e| panic!("read {p}: {e}")).replace("\r\n", "\n");
+    let lock = read("Cargo.lock");
+    let old = lock.split_once(NAME).and_then(|(_, rest)| rest.split_once('"')).expect("the crate in Cargo.lock").0;
+    let (head, patch) = old.rsplit_once('.').expect("a version of three numbers");
+    let new = format!("{head}.{}", patch.parse::<u32>().expect("a number") + 1);
+    let manifest = read("Cargo.toml");
+    let line = format!("version = \"{old}\"\n");
+    assert!(manifest.contains(&line), "Cargo.toml and Cargo.lock name different versions");
+    std::fs::write("Cargo.toml", manifest.replacen(&line, &format!("version = \"{new}\"\n"), 1))
+        .expect("write Cargo.toml");
+    std::fs::write("Cargo.lock", lock.replacen(&format!("{NAME}{old}\""), &format!("{NAME}{new}\""), 1))
+        .expect("write Cargo.lock");
+    let note = notes.join(format!("object-kit-apps-{new}.json"));
+    let text = format!(
+        "{{\n  \"name\": \"object-kit-apps\",\n  \"version\": \"{new}\",\n  \"bump\": \"patch\",\n  \"summary\": \"The colours and measures of the current @object/themes and @object/kit-shell. No API change.\"\n}}\n"
+    );
+    std::fs::write(&note, text).expect("write the release note");
+    println!("version {new}, {}", note.display());
 }
 
 fn generate(tokens: &Path, products: &Path, palettes: &Path, shell: &Path) -> String {

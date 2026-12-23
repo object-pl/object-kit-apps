@@ -10,6 +10,7 @@ use crate::context::{Cx, Entity};
 use crate::element::{Element, Id, div, text};
 use crate::icons::{Icon, IconTone, SIZE_SMALL, icon_sized};
 use crate::input::{Button, PointerPhase};
+use crate::tokens::layout;
 
 /// A node of the data shown in a tree. `id` identifies it across frames (a path for files).
 #[derive(Clone, Debug)]
@@ -192,8 +193,10 @@ pub fn tree(
             .w_full()
             .h(row_h)
             .no_shrink()
-            .pl(8.0 + 14.0 * r.depth as f32)
-            .gap(4.0)
+            // The fill stands 4 px from the frame, the text 8 px inside it, 8 px more on every level.
+            .pl(layout::TEXT_INSET * (1.0 + r.depth as f32))
+            .pr(layout::TEXT_INSET)
+            .gap(6.0)
             .bg(if is_selected { t.selection } else { Color::TRANSPARENT })
             .hover_bg(t.hover)
             .child(div().w(12.0).h(12.0).no_shrink().children(chevron))
