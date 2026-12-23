@@ -14,6 +14,8 @@ pub(crate) struct Paint<'a> {
     /// Nodes on the path from the pointer's node up to the root.
     pub hover: &'a HashSet<usize>,
     pub focus: Option<usize>,
+    /// Whether every focused element shows its outline, or only one that takes text.
+    pub focus_visible: bool,
     /// The node that is held down: a release on it is a click.
     pub pressed: Option<usize>,
 }
@@ -121,10 +123,11 @@ impl Paint<'_> {
                 self.scene.pop_clip();
             }
         }
-        // Every focused element shows where the focus is; the text area and the terminal opt out
-        // with a transparent ring because their caret says it.
+        // The focused element shows where the focus is after a key, a text field also after a press of the pointer. The
+        // text area and the terminal opt out with a transparent ring because their caret says it.
         let ring = self.laid.nodes[index].look.focus_ring.unwrap_or(self.cx.theme.focus);
-        if self.focus == Some(index) && ring.a > 0 {
+        let shown = self.focus_visible || self.laid.nodes[index].behavior.on_text.is_some();
+        if self.focus == Some(index) && shown && ring.a > 0 {
             if let Some(c) = clip {
                 self.scene.push_clip(c);
             }

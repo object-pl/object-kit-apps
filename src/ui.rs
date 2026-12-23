@@ -45,6 +45,9 @@ pub struct Ui {
     viewport: (f32, f32),
     scale: f32,
     focus: Option<Id>,
+    /// Whether the focus shows its outline on every element: true after a key, false after a press of the pointer,
+    /// as `:focus-visible` on the web. A text field shows it either way.
+    focus_visible: bool,
     pointer_at: Option<(f32, f32)>,
     /// Elements with `on_hover_enter` the pointer is on now.
     entered: HashSet<Id>,
@@ -69,6 +72,7 @@ impl Ui {
             viewport: (800.0, 600.0),
             scale: 1.0,
             focus: None,
+            focus_visible: true,
             pointer_at: None,
             entered: HashSet::new(),
             capture: None,
@@ -177,6 +181,7 @@ impl Ui {
             cx: &mut self.cx,
             hover: &hover,
             focus: focus_index,
+            focus_visible: self.focus_visible,
             pressed,
         }
         .paint_all();
@@ -234,6 +239,7 @@ impl Ui {
         match request.action {
             Action::Focus if node.behavior.focusable && node.id.is_some() => {
                 self.focus = node.id;
+                self.focus_visible = true;
                 self.after_event();
                 true
             }
@@ -241,6 +247,7 @@ impl Ui {
                 let (x, y) = (node.rect.x + node.rect.w / 2.0, node.rect.y + node.rect.h / 2.0);
                 self.pointer_down(x, y, Button::Primary, Modifiers::NONE, false);
                 self.pointer_up(x, y, Button::Primary, Modifiers::NONE, false);
+                self.focus_visible = true;
                 true
             }
             // A double tap in TalkBack "clicks" a text field: it takes the focus.
@@ -359,6 +366,7 @@ impl Ui {
     /// Order: bound actions along the focus path (deepest context first), the raw key handlers,
     /// built-in focus movement and popup dismissal, then typed text.
     pub fn key_down(&mut self, keystroke: &Keystroke, text: Option<&str>) -> bool {
+        self.show_focus(true);
         // Escape while a pointer drag goes on belongs to what holds the pointer (a panel being dragged
         // cancels), whatever has the keyboard focus.
         if keystroke.key == "escape"
@@ -448,6 +456,13 @@ impl Ui {
         false
     }
 
+    fn show_focus(&mut self, visible: bool) {
+        if self.focus_visible != visible {
+            self.focus_visible = visible;
+            self.dirty = true;
+        }
+    }
+
     fn sync_focus(&mut self) {
         self.cx.set_focused(self.focus);
         let chain = match self.focus.and_then(|id| self.laid.find(id)) {
@@ -483,6 +498,7 @@ impl Ui {
 
     pub fn pointer_down(&mut self, x: f32, y: f32, button: Button, mods: Modifiers, touch: bool) {
         self.pointer_at = Some((x, y));
+        self.show_focus(false);
         let hit = self.laid.hit(x, y);
         // A press outside the topmost popup dismisses it and does nothing else. Floating cards
         // (completion, hover) are not popups in this sense.
@@ -752,5 +768,73 @@ impl Ui {
             return root;
         }
         crate::element::div().col().bg(self.cx.theme.canvas).pt(top).pr(right).pb(bottom).pl(left).child(root.grow(1.0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Theme;
+    use crate::element::div;
+    use crate::widgets::{ButtonKind, InputHooks, InputState, button, default_keymap, input};
+
+    /// A button and a text field; answers how many shapes the frame draws after `act`.
+    fn drawn_after(act: impl Fn(&mut Ui)) -> (Option<Id>, usize) {
+        let mut cx = Cx::new(Theme::object_dark());
+        let field = cx.new_entity(InputState::new(""));
+        let mut ui = Ui::new(cx, default_keymap(), "Test");
+        ui.set_viewport(400.0, 200.0, 1.0);
+        let mut build = |cx: &mut Cx| {
+            let press = button(cx, Id::new("press"), "Press", ButtonKind::Secondary, |_| {});
+            let name = input(cx, Id::new("name"), "Name", "", &field, InputHooks::default());
+            div().id(Id::new("app")).col().gap(20.0).p(20.0).size(400.0, 200.0).child(press).child(name)
+        };
+        ui.frame(0.0, &mut build);
+        act(&mut ui);
+        // The pointer leaves, so that hover does not differ between the cases.
+        ui.pointer_move(399.0, 199.0, Modifiers::NONE, false);
+        ui.frame(1.0, &mut build);
+        (ui.focused(), ui.scene().primitive_count())
+    }
+
+    fn click(ui: &mut Ui, id: &'static str) {
+        let r = ui.rect_of(Id::new(id)).expect("the element is shown");
+        let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        ui.pointer_down(x, y, Button::Primary, Modifiers::NONE, false);
+        ui.pointer_up(x, y, Button::Primary, Modifiers::NONE, false);
+    }
+
+    fn tab(ui: &mut Ui) {
+        ui.key_down(&Keystroke::parse("tab").unwrap(), None);
+    }
+
+    #[test]
+    fn a_button_shows_the_focus_after_a_key_and_not_after_a_click() {
+        let (none, plain) = drawn_after(|_| {});
+        assert_eq!(none, None);
+        let (clicked, after_click) = drawn_after(|ui| click(ui, "press"));
+        assert_eq!(clicked, Some(Id::new("press")), "a click still moves the focus");
+        assert_eq!(after_click, plain, "no outline after a click");
+        let (tabbed, after_tab) = drawn_after(tab);
+        assert_eq!(tabbed, Some(Id::new("press")));
+        assert!(after_tab > plain, "an outline after Tab");
+        // A key after the click brings the outline back, on the element that has the focus.
+        let (back, after_key) = drawn_after(|ui| {
+            click(ui, "press");
+            ui.key_down(&Keystroke::parse("f5").unwrap(), None);
+        });
+        assert_eq!((back, after_key), (Some(Id::new("press")), after_tab));
+    }
+
+    #[test]
+    fn a_text_field_shows_the_focus_after_a_click_too() {
+        let (clicked, after_click) = drawn_after(|ui| click(ui, "name"));
+        assert_eq!(clicked, Some(Id::new("name")));
+        let (tabbed, after_tab) = drawn_after(|ui| {
+            tab(ui);
+            tab(ui);
+        });
+        assert_eq!(tabbed, Some(Id::new("name")));
+        assert_eq!(after_click, after_tab);
     }
 }
