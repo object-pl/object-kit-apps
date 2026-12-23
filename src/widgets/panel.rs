@@ -29,6 +29,7 @@ pub struct PanelHeader {
     status: Option<Element>,
     actions: Vec<Element>,
     grip: Option<Grip>,
+    inset: Option<f32>,
 }
 
 impl PanelHeader {
@@ -77,6 +78,12 @@ impl PanelHeader {
         self
     }
 
+    /// From the left frame to the title, where the body under the header has an inset of its own (a dialog).
+    pub(crate) fn inset(mut self, inset: f32) -> PanelHeader {
+        self.inset = Some(inset);
+        self
+    }
+
     /// The header as an element, with the 1 px line under it.
     pub fn build(self, cx: &Cx, id: Id) -> Element {
         let t = &cx.theme;
@@ -100,7 +107,7 @@ impl PanelHeader {
             .items_center()
             .gap(8.0)
             .h(t.bar_height())
-            .pl(layout::TEXT_INSET)
+            .pl(self.inset.unwrap_or(layout::TEXT_INSET))
             .pr(right)
             .no_shrink()
             .clip();

@@ -20,7 +20,7 @@ mod toggle;
 mod tree;
 
 pub use button::{ButtonKind, button};
-pub use dialog::dialog;
+pub use dialog::{DIALOG_INSET, dialog, list_dialog};
 pub use diff::{
     DiffHandles, DiffMode, DiffModel, DiffState, HunkAction, HunkInfo, HunkKind, Row, RowKind, Spans, diff_view,
 };

@@ -10,8 +10,11 @@ use crate::context::Cx;
 use crate::element::{Element, Id, Side, div};
 use crate::icons::{Icon, icon};
 use crate::render::Rect;
-use crate::tokens;
+use crate::tokens::{self, layout};
 use crate::widgets::{PanelHeader, icon_button};
+
+/// From the frame of a dialog to its title and its body: `.ke-dialog__card` of `@object/kit-editor`.
+pub const DIALOG_INSET: f32 = 16.0;
 
 /// A modal card centred in the window, horizontally and vertically, and centred again when the window is resized.
 ///
@@ -24,8 +27,18 @@ use crate::widgets::{PanelHeader, icon_button};
 ///   [`Cx::set_dialog_opener`] for a dialog opened from something that does not keep the focus).
 /// - It is exposed as a modal [`Role::Dialog`] named after the title.
 ///
-/// `content` is the body; give it the width it needs. Build the dialog as the last child of the root, like a popup.
+/// `content` is the body; give it the width it needs and [`DIALOG_INSET`] of padding, so that its text stands under
+/// the title. Build the dialog as the last child of the root, like a popup.
 pub fn dialog(cx: &mut Cx, id: Id, title: &str, on_close: Rc<dyn Fn(&mut Cx)>, content: Element) -> Element {
+    card(cx, id, title, on_close, content, DIALOG_INSET)
+}
+
+/// A [`dialog`] whose body is a list, such as a command palette. Its title stands 8 px from the frame, as in a panel.
+pub fn list_dialog(cx: &mut Cx, id: Id, title: &str, on_close: Rc<dyn Fn(&mut Cx)>, content: Element) -> Element {
+    card(cx, id, title, on_close, content, layout::TEXT_INSET)
+}
+
+fn card(cx: &mut Cx, id: Id, title: &str, on_close: Rc<dyn Fn(&mut Cx)>, content: Element, inset: f32) -> Element {
     cx.dialog_built(id);
     let t = cx.theme.clone();
     let close = on_close.clone();
@@ -33,7 +46,7 @@ pub fn dialog(cx: &mut Cx, id: Id, title: &str, on_close: Rc<dyn Fn(&mut Cx)>, c
         icon_button(cx, id.with("close"), "Close", t.control_height(), None, icon(Icon::Close, t.text), move |cx| {
             close(cx)
         });
-    let header = PanelHeader::new(title).action(x).build(cx, id.with("header"));
+    let header = PanelHeader::new(title).inset(inset).action(x).build(cx, id.with("header"));
     div()
         .id(id)
         .col()
