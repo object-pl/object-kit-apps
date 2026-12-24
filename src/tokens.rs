@@ -502,7 +502,7 @@ pub const PALETTES: [Palette; 6] = [
             ink: 0xe8eff6,
             muted: 0xb4c3d3,
             disabled: 0x9aabbd,
-            cue: 0x8ec2f5,
+            cue: 0x91c4f5,
             note: 0xf2b27a,
             tabs: 0x243142,
             tab_active: 0x1b2430,
@@ -560,7 +560,7 @@ pub const PALETTES: [Palette; 6] = [
             ink: 0x1c3438,
             muted: 0x4d5e62,
             disabled: 0x6b6f63,
-            cue: 0x176a85,
+            cue: 0x15637c,
             note: 0x8a4a07,
             tabs: 0xe8e4cc,
             tab_active: 0xf2efdc,
@@ -584,7 +584,7 @@ pub const PALETTES: [Palette; 6] = [
             hover: 0xeadcc0,
             selected: 0xd4c8e0,
             line: 0xd0bf9c,
-            line_focus: 0x85745a,
+            line_focus: 0x806f56,
             control: 0xddcba8,
             ink: 0x3a291b,
             muted: 0x5c4a38,
@@ -641,7 +641,7 @@ pub const ROLE_TOKENS: [&str; 21] = ["bg-base", "text-main", "paper", "surface-s
 
 /// Every token a palette of `@object/themes` may set: the roles, and the ones the kit has no role for.
 #[rustfmt::skip]
-pub const PALETTE_TOKENS: &[&str] = &["bg-base", "color-accent", "color-accent-active", "color-accent-light", "color-on-accent", "paper", "paper-card", "paper-card-hover", "paper-cue", "paper-disabled-ink", "paper-fill-hover", "paper-fill-selected", "paper-line", "paper-line-focus", "paper-orange", "paper-tab-active", "paper-tabs", "paper-teal", "paper-text-muted", "surface-section", "surface-section-hover", "text-dark", "text-main"];
+pub const PALETTE_TOKENS: &[&str] = &["bg-base", "color-accent", "color-accent-active", "color-accent-light", "color-on-accent", "paper", "paper-card", "paper-card-hover", "paper-cue", "paper-disabled-ink", "paper-fill-hover", "paper-fill-selected", "paper-line", "paper-line-focus", "paper-orange", "paper-tab-active", "paper-tabs", "paper-teal", "paper-text-muted", "surface-section", "surface-section-hover", "text-dark", "text-main", "ph-action-line"];
 
 impl Roles {
     /// Sets the role that a CSS custom property (without `--`) names. False when the token is not a role.
