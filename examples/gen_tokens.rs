@@ -12,15 +12,14 @@
 //! that sets tokens becomes a [`Palette`] of `tokens::PALETTES`: its roles are the tokens it names, by
 //! the same table of CSS names as the products. It must name every role.
 //!
-//! A fourth input, `tokens.css` of `@object/kit-shell`, holds the measures and the shades of the control states that
-//! every shell of the web kits shares. They become `tokens::layout` and `tokens::state`. Which role is mixed with
-//! which is written in [`crate::Theme`] here, so the generator stops when the sheet binds a state to another role.
+//! The compatibility files are the published palette, including product sheets.
+//! The authored colours may still be drafts. Layout and state also come from tokens.json.
 //!
 //! ```text
 //! cargo run --example gen_tokens -- --release    # also raises the patch version and writes its release note
 //! cargo run --example gen_tokens                 # writes src/tokens.rs
 //! cargo run --example gen_tokens -- --check      # exits 1 when src/tokens.rs is out of date
-//! cargo run --example gen_tokens -- --tokens <tokens.json> --products <dir> --palettes <app-palettes.json> --shell <tokens.css> --out <file>
+//! cargo run --example gen_tokens -- --tokens <tokens.json> --products <dir> --palettes <app-palettes.json> --out <file>
 //! ```
 //!
 //! The default paths are the ones of the object-system monorepo. The output is committed, so the
@@ -66,7 +65,7 @@ const ON_PAPER: &[(&str, &str)] = &[
     ("on_accent", "paper-on-action"),
 ];
 
-/// (constant, CSS custom property of the shell, what it is).
+/// (constant, CSS custom property of themes, what it is).
 const MEASURES: &[(&str, &str, &str)] = &[
     ("GAP", "obj-gap", "Between two frames, and from a frame to a box with a fill of its own."),
     ("TEXT_INSET", "obj-text-inset", "From the left and right frame to text and icons without a fill of their own."),
@@ -83,7 +82,7 @@ const MEASURES: &[(&str, &str, &str)] = &[
     ("ROW_HEIGHT", "obj-tree-row-h", "A row of a tree or a list."),
 ];
 
-/// (CSS custom property of the shell, the role it must be): the states [`crate::Theme`] takes from a role as it is.
+/// (CSS custom property of themes, the role it must be): the states [`crate::Theme`] takes from a role as it is.
 const BINDINGS: &[(&str, &str)] = &[
     ("obj-ctl-fill", "paper-card-hover"),
     ("obj-ctl-fill-hover", "paper-fill-hover"),
@@ -91,7 +90,7 @@ const BINDINGS: &[(&str, &str)] = &[
     ("obj-ctl-on-selected", "paper"),
 ];
 
-/// (constant, CSS custom property of the shell, the role kept, the role mixed in, what it is).
+/// (constant, CSS custom property of themes, the role kept, the role mixed in, what it is).
 const SHADES: &[(&str, &str, &str, &str, &str)] = &[
     (
         "CONTROL_ACTIVE",
@@ -128,11 +127,13 @@ const PRODUCTS: &[(&str, &str, Option<&str>)] = &[
 
 type Map = BTreeMap<String, String>;
 
+pub const THEMES: &str = "../../Applications/object-themes";
+
 fn main() {
-    let mut tokens = PathBuf::from("../../Applications/object-themes/kit/tokens/tokens.json");
-    let mut products = PathBuf::from("../../Applications/object-themes/themes/src/products");
-    let mut palettes = PathBuf::from("../../Applications/object-themes/themes/src/palettes/app-palettes.json");
-    let mut shell = PathBuf::from("../kit-shell/src/tokens.css");
+    let root = Path::new(THEMES);
+    let mut tokens = root.join("kit/tokens/tokens.json");
+    let mut products = root.join("data/products");
+    let mut palettes = root.join("data/app-palettes.json");
     let mut out = PathBuf::from("src/tokens.rs");
     let mut check = false;
     let mut release = false;
@@ -144,12 +145,11 @@ fn main() {
             "--tokens" => tokens = args.next().expect("--tokens needs a path").into(),
             "--products" => products = args.next().expect("--products needs a path").into(),
             "--palettes" => palettes = args.next().expect("--palettes needs a path").into(),
-            "--shell" => shell = args.next().expect("--shell needs a path").into(),
             "--out" => out = args.next().expect("--out needs a path").into(),
             other => panic!("unknown argument {other}"),
         }
     }
-    let text = generate(&tokens, &products, &palettes, &shell);
+    let text = generate(&tokens, &products, &palettes);
     if check {
         let have = std::fs::read_to_string(&out).unwrap_or_default().replace("\r\n", "\n");
         if have != text {
@@ -189,13 +189,13 @@ fn next_patch(notes: &Path) {
         .expect("write Cargo.lock");
     let note = notes.join(format!("object-kit-apps-{new}.json"));
     let text = format!(
-        "{{\n  \"name\": \"object-kit-apps\",\n  \"version\": \"{new}\",\n  \"bump\": \"patch\",\n  \"summary\": \"The colours and measures of the current @object/themes and @object/kit-shell. No API change.\"\n}}\n"
+        "{{\n  \"name\": \"object-kit-apps\",\n  \"version\": \"{new}\",\n  \"bump\": \"patch\",\n  \"summary\": \"The colours and measures of the current @object/themes. No API change.\"\n}}\n"
     );
     std::fs::write(&note, text).expect("write the release note");
     println!("version {new}, {}", note.display());
 }
 
-fn generate(tokens: &Path, products: &Path, palettes: &Path, shell: &Path) -> String {
+pub fn generate(tokens: &Path, products: &Path, palettes: &Path) -> String {
     let json: Value =
         serde_json::from_str(&std::fs::read_to_string(tokens).expect("read tokens.json")).expect("tokens.json is JSON");
     let (light, dark) = flatten(&json);
@@ -203,7 +203,7 @@ fn generate(tokens: &Path, products: &Path, palettes: &Path, shell: &Path) -> St
     let mut s = String::new();
     s.push_str("//! The Object design tokens as Rust constants.\n//!\n");
     s.push_str("//! Generated by `examples/gen_tokens.rs` from `@object/themes` (`tokens.json` and the product\n");
-    s.push_str("//! sheets) and `@object/kit-shell` (the measures). Do not edit; change the tokens and run `cargo run --example gen_tokens`. CI checks\n");
+    s.push_str("//! sheets). Do not edit; change the tokens and run `cargo run --example gen_tokens`. CI checks\n");
     s.push_str("//! that this file is up to date. Colours are `0xRRGGBB`.\n\n");
 
     s.push_str("/// A drop shadow: offset, blur radius and colour with its opacity, in logical pixels.\n");
@@ -312,7 +312,9 @@ fn generate(tokens: &Path, products: &Path, palettes: &Path, shell: &Path) -> St
     }
     s.push_str("    }\n}\n");
     palettes_section(&mut s, palettes);
-    shell_section(&mut s, shell);
+    layout_section(&mut s, &light);
+    axis_section(&mut s, &json, "density", "Density");
+    axis_section(&mut s, &json, "shape", "Shape");
     s
 }
 
@@ -390,20 +392,51 @@ fn palettes_section(s: &mut String, path: &Path) {
     s.push_str("            _ => return false,\n        }\n        true\n    }\n}\n");
 }
 
-/// The measures and the shades of the control states of the web shells: `tokens::layout` and `tokens::state`.
-fn shell_section(s: &mut String, path: &Path) {
-    let css = strip_comments(&std::fs::read_to_string(path).expect("read tokens.css of the shell"));
-    let mut map = Map::new();
-    for decl in css.split([';', '{', '}']) {
-        if let Some((name, value)) = decl.split_once(':')
-            && let Some(name) = name.trim().strip_prefix("--")
-        {
-            map.insert(name.to_owned(), value.trim().to_owned());
+/// Derive both the fields and the presets from the same extensions as the CSS.
+/// A missing value must fail generation instead of inheriting a legacy measure.
+fn axis_section(s: &mut String, json: &Value, axis: &str, ty: &str) {
+    let key = format!("pl.object.{axis}");
+    let modes = json["$extensions"]["pl.object.axes"][axis]["values"].as_object().expect("axis values");
+    let mut fields = BTreeMap::new();
+    walk(json, &mut |name, token| {
+        if let Some(values) = token["$extensions"].get(&key) {
+            let field = name.strip_prefix("obj-").unwrap().replace('-', "_");
+            fields.insert(field, (token["$type"] == "dimension", values.clone()));
         }
+    });
+    assert!(!fields.is_empty());
+    let _ = writeln!(s, "\n/// Measures in logical pixels and CSS keywords for `data-{axis}`.");
+    let _ = writeln!(s, "#[derive(Clone, Copy, Debug, PartialEq)]\npub struct {ty} {{");
+    for (field, (dimension, _)) in &fields {
+        let kind = if *dimension { "f32" } else { "&'static str" };
+        let _ = writeln!(s, "    pub {field}: {kind},");
     }
+    s.push_str("}\n");
+    for (mode, description) in modes {
+        let _ = writeln!(
+            s,
+            "\n/// {}\n#[rustfmt::skip]\npub const {}: {ty} = {ty} {{",
+            description.as_str().unwrap(),
+            mode.to_uppercase()
+        );
+        for (field, (dimension, values)) in &fields {
+            let value = values[mode].as_str().unwrap_or_else(|| panic!("missing {mode} {field}"));
+            let literal = if *dimension {
+                let px: f32 = value.strip_suffix("px").expect("logical pixels").parse().unwrap();
+                format!("{px:?}")
+            } else {
+                format!("{value:?}")
+            };
+            let _ = writeln!(s, "    {field}: {literal},");
+        }
+        s.push_str("};\n");
+    }
+}
+
+fn layout_section(s: &mut String, map: &Map) {
     s.push_str("\n/// The measures that every shell of the Object kits shares, in logical pixels.\npub mod layout {\n");
     for (name, css, doc) in MEASURES {
-        let value = resolve(&map, css, 0);
+        let value = resolve(map, css, 0);
         let px: f32 = value
             .strip_suffix("px")
             .and_then(|v| v.parse().ok())
